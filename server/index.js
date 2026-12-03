@@ -74,7 +74,12 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
 if (fs.existsSync(dist)) {
   app.use(express.static(dist, { index: false, maxAge: '1h', setHeaders: (res, p) => { if (p.includes(`${path.sep}assets${path.sep}`)) res.set('Cache-Control', 'public, max-age=31536000, immutable'); } }));
-  app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
+  // The page's link-preview tags need absolute URLs, so fill in the site address (APP_URL, or the address this request came to).
+  const indexHtml = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  app.get('*', (req, res) => {
+    const base = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '').replace(/[<>"&]/g, '');
+    res.type('html').send(indexHtml.replaceAll('__APP_URL__', base));
+  });
 }
 
 app.use((err, _req, res, _next) => {
