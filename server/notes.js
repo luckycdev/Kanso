@@ -1,0 +1,71 @@
+import express from 'express';
+import { z } from 'zod';
+import { db, now, updateRow } from './db.js';
+import { parse, httpError, idParam } from './validate.js';
+import { LIMITS, checkCount } from './limits.js';
+
+function checkBytes(userId, excludeId, add) {
+  const used = db.prepare('SELECT COALESCE(SUM(LENGTH(content)),0) n FROM notes WHERE user_id=? AND id<>?').get(userId, excludeId).n;
+  if (used + add > LIMITS.noteBytes) throw httpError(413, 'Your notes have reached the storage limit');
+}
+
+export const router = express.Router();
+const SEL = `SELECT n.*, i.title AS issue_title, i.number AS issue_number, i.project_id AS issue_project, pr.name AS issue_pname
+  FROM notes n LEFT JOIN issues i ON i.id=n.issue_id LEFT JOIN projects pr ON pr.id=i.project_id`;
+const noteBase = z.object({
+  title: z.string().trim().min(1).max(200),
+  content: z.string().max(500000),
+  pinned: z.boolean(),
+  project_id: z.number().int().nullable(),
+  issue_id: z.number().int().nullable(),
+});
+function checkIssue(userId, iid) {
+  if (iid != null && !db.prepare('SELECT 1 FROM issues WHERE id=? AND user_id=?').get(iid, userId))
+    throw httpError(400, 'Unknown issue');
+}
+function checkProject(userId, pid) {
+  if (pid != null && !db.prepare('SELECT 1 FROM projects WHERE id=? AND user_id=?').get(pid, userId))
+    throw httpError(400, 'Unknown project');
+}
+router.get('/', (req, res) => {
+  if (req.query.light !== undefined) { // names only, for pickers
+    return res.json(db.prepare('SELECT id,title,project_id,issue_id,updated_at FROM notes WHERE user_id=? ORDER BY updated_at DESC').all(req.user.id));
+  }
+  if (req.query.issue_id !== undefined) { // light list for an issue's "Notes" section
+    const rows = db.prepare('SELECT id,title,updated_at FROM notes WHERE user_id=? AND issue_id=? ORDER BY updated_at DESC').all(req.user.id, Number(req.query.issue_id) || 0);
+    return res.json(rows);
+  }
+  res.json(db.prepare(`${SEL} WHERE n.user_id=? ORDER BY n.pinned DESC, n.updated_at DESC`).all(req.user.id));
+});
+router.post('/', (req, res, next) => {
+  try {
+    const b = parse(noteBase.partial(), req.body);
+    checkProject(req.user.id, b.project_id);
+    checkIssue(req.user.id, b.issue_id);
+    checkCount('SELECT COUNT(*) n FROM notes WHERE user_id=?', [req.user.id], LIMITS.notes, 'notes');
+    checkBytes(req.user.id, 0, (b.content || '').length);
+    const t = now();
+    const info = db.prepare('INSERT INTO notes (user_id,project_id,issue_id,title,content,pinned,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)')
+      .run(req.user.id, b.project_id ?? null, b.issue_id ?? null, b.title || 'Untitled', b.content || '', b.pinned ? 1 : 0, t, t);
+    res.status(201).json(db.prepare(`${SEL} WHERE n.id=?`).get(info.lastInsertRowid));
+  } catch (e) { next(e); }
+});
+router.patch('/:id', (req, res, next) => {
+  try {
+    const id = idParam(req.params.id);
+    if (!db.prepare('SELECT 1 FROM notes WHERE id=? AND user_id=?').get(id, req.user.id)) throw httpError(404, 'Note not found');
+    const b = parse(noteBase.partial(), req.body);
+    checkProject(req.user.id, b.project_id);
+    checkIssue(req.user.id, b.issue_id);
+    if (b.content !== undefined) checkBytes(req.user.id, id, b.content.length);
+    updateRow('notes', id, req.user.id, b);
+    res.json(db.prepare(`${SEL} WHERE n.id=?`).get(id));
+  } catch (e) { next(e); }
+});
+router.delete('/:id', (req, res, next) => {
+  try {
+    const r = db.prepare('DELETE FROM notes WHERE id=? AND user_id=?').run(idParam(req.params.id), req.user.id);
+    if (!r.changes) throw httpError(404, 'Note not found');
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});

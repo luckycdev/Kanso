@@ -1,0 +1,81 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { api } from './api.js';
+import { parseHash } from './util.js';
+import { Toaster } from './ui.jsx';
+import { ContextMenuHost } from './ContextMenu.jsx';
+
+import Auth from './Auth.jsx';
+import { ProjectsPage, ProjectPage } from './Projects.jsx';
+const NotesPage = lazy(() => import('./Notes.jsx')); // the editor is big: only load it when Notes is opened
+import CalendarPage from './Calendar.jsx';
+import SettingsPage from './Settings.jsx';
+
+export function applyTheme(t) {
+  try { localStorage.setItem('kanso-theme', t); } catch { /* ignore */ }
+  const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+const getTheme = () => { try { return localStorage.getItem('kanso-theme') || 'system'; } catch { return 'system'; } };
+
+export default function App() {
+  const [session, setSession] = useState(undefined); // undefined = loading
+  const [route, setRoute] = useState(parseHash());
+  const [theme, setTheme] = useState(getTheme());
+
+  useEffect(() => {
+    api.get('/api/auth/me').then(setSession).catch(() => setSession({ user: null, signup: true }));
+    const onHash = () => setRoute(parseHash());
+    const onUnauth = () => setSession((s) => ({ ...(s || {}), user: null }));
+    window.addEventListener('hashchange', onHash);
+    window.addEventListener('kanso-unauth', onUnauth);
+    const mq = matchMedia('(prefers-color-scheme: dark)');
+    const onMq = () => getTheme() === 'system' && applyTheme('system');
+    mq.addEventListener('change', onMq);
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('kanso-unauth', onUnauth); mq.removeEventListener('change', onMq); };
+  }, []);
+
+  const [pageName, setPageName] = useState('');
+  useEffect(() => { const on = (e) => setPageName(e.detail); window.addEventListener('kanso-pagename', on); return () => window.removeEventListener('kanso-pagename', on); }, []);
+  const routeKey = route.parts[0] === 'p' ? route.parts.slice(0, 2).join('/') : (route.parts[0] || '');
+  useEffect(() => { setPageName(''); }, [routeKey]);
+  const authed = !!(session && session.user);
+  useEffect(() => {
+    const a = route.parts[0];
+    const sec = !authed ? (route.parts[0] === 'reset' ? 'Reset password' : 'Sign in') : a === 'notes' ? 'Notes' : a === 'calendar' ? 'Calendar' : a === 'settings' ? 'Settings' : a === 'p' ? 'Projects' : 'Projects';
+    document.title = `${pageName || sec} · Kanso`;
+  }, [route, pageName, authed]);
+
+  const setUser = useCallback((u) => setSession((s) => ({ ...s, user: u })), []);
+  const logout = async () => { try { await api.post('/api/auth/logout'); } catch { /* ignore */ } location.hash = ''; setUser(null); };
+
+  if (session === undefined) return null;
+  if (!session.user) return <><Auth signupOpen={session.signup} onAuthed={setUser} resetToken={route.parts[0] === 'reset' ? route.parts[1] : null} /><Toaster /><ContextMenuHost /></>;
+
+  const [a, b, c] = route.parts;
+  const section = a === 'notes' ? 'notes' : a === 'calendar' ? 'calendar' : a === 'settings' ? 'settings' : 'projects';
+  let page;
+  if (section === 'notes') page = <Suspense fallback={null}><NotesPage key="notes" noteId={b ? Number(b) : null} /></Suspense>;
+  else if (section === 'calendar') page = <CalendarPage key="cal" user={session.user} />;
+  else if (section === 'settings') page = <SettingsPage user={session.user} onUser={setUser} theme={theme} onTheme={(t) => { setTheme(t); applyTheme(t); }} onLogout={logout} mail={session.mail} />;
+  else if (a === 'p' && b) page = <ProjectPage key={b} id={Number(b)} tab={c === 'ideas' ? 'ideas' : 'board'} query={route.query} />;
+  else page = <ProjectsPage />;
+
+  return (
+    <div className="app">
+      <aside className="side">
+        <a className="brand" href="#/">Kan<span>·</span>so</a>
+        <nav className="nav">
+          <a href="#/" className={section === 'projects' ? 'on' : ''}>Projects</a>
+          <a href="#/calendar" className={section === 'calendar' ? 'on' : ''}>Calendar</a>
+          <a href="#/notes" className={section === 'notes' ? 'on' : ''}>Notes</a>
+        </nav>
+        <div className="side-foot">
+          <a href="#/settings">Settings</a>
+          <button onClick={logout}>Sign out</button>
+        </div>
+      </aside>
+      <main className="main">{page}</main>
+      <Toaster /><ContextMenuHost />
+    </div>
+  );
+}
