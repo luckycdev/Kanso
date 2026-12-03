@@ -25,12 +25,9 @@ npm run build
 npm start
 ```
 
-Kanso listens on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front of it and set these in `.env` (copy `.env.example`):
+Kanso listens on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front of it and copy `.env.example` to `.env`. Set `TRUST_PROXY=1` so it sees real visitor IPs (needed for rate limiting).
 
-```
-TRUST_PROXY=1
-ALLOW_SIGNUP=false     # after you've made your account
-```
+Sign-up is open by default. Set `ALLOW_SIGNUP=false` to close it, or `MAX_USERS` to cap the number of accounts (default 500).
 
 Caddy:
 
