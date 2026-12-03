@@ -29,7 +29,7 @@ Kanso listens on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front of it
 
 Sign-up is open by default. Set `ALLOW_SIGNUP=false` to close it, or `MAX_USERS` to cap the number of accounts (default 500).
 
-Caddy:
+Caddy (gets HTTPS automatically):
 
 ```
 kanso.example.com {
@@ -37,7 +37,35 @@ kanso.example.com {
 }
 ```
 
-Optional systemd unit, `/etc/systemd/system/kanso.service`:
+nginx, in `/etc/nginx/sites-available/kanso` (link it into `sites-enabled`):
+
+```nginx
+server {
+    listen 80;
+    server_name kanso.example.com;
+
+    client_max_body_size 5m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+Then get a certificate. certbot adds the HTTPS settings and the redirect for you:
+
+```
+sudo certbot --nginx -d kanso.example.com
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+Proxy everything to Kanso. Don't serve the project folder with nginx, because it contains `.env` and your database. If you change the port (`PORT` in `.env`), change it in the proxy config too.
+
+To keep it running and start it on boot, create `/etc/systemd/system/kanso.service`. Do this after `npm install` and `npm run build`, and after copying `.env.example` to `.env`. Replace `/opt/kanso` with the full path to your Kanso folder (run `pwd` in it; `~` doesn't work here), and set `User` to your Linux username (`whoami`). If `which node` isn't `/usr/bin/node`, use that path in `ExecStart`.
 
 ```ini
 [Unit]
@@ -55,6 +83,16 @@ Restart=on-failure
 [Install]
 WantedBy=multi-user.target
 ```
+
+Then:
+
+```
+sudo systemctl daemon-reload
+sudo systemctl enable --now kanso
+sudo systemctl status kanso
+```
+
+Logs: `journalctl -u kanso -f`
 
 To back up, copy the `data` folder.
 
