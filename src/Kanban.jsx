@@ -10,7 +10,7 @@ export function applyReorder(items, status, ids) {
 
 import { openMenu } from './ContextMenu.jsx';
 
-export default function Kanban({ columns, items, renderCard, onOpen, onMove, onQuickAdd, menuFor }) {
+export default function Kanban({ columns, items, renderCard, onOpen, onMove, onQuickAdd, menuFor, readOnly }) {
   const [dragId, setDragId] = useState(null);
   const [overCol, setOverCol] = useState(null);
   const [overCard, setOverCard] = useState(null); // { id, after }
@@ -53,7 +53,7 @@ export default function Kanban({ columns, items, renderCard, onOpen, onMove, onQ
           >
             <div className="col-head">
               <span className="dot" /><h2>{col.label}</h2><span className="count">{list.length}</span>
-              <button className="col-add" title={`Add to ${col.label}`} onClick={() => { setAdding(col.id); setDraft(''); }}>+</button>
+              {!readOnly && <button className="col-add" title={`Add to ${col.label}`} onClick={() => { setAdding(col.id); setDraft(''); }}>+</button>}
             </div>
             {adding === col.id && (
               <input className="quick" autoFocus placeholder="Title, then Enter" value={draft} maxLength={200}
@@ -64,7 +64,7 @@ export default function Kanban({ columns, items, renderCard, onOpen, onMove, onQ
               <div
                 key={it.id}
                 className={'card' + (dragId === it.id ? ' drag' : '') + (overCard && overCard.id === it.id && !overCard.after && dragId !== it.id ? ' drop-before' : '')}
-                draggable
+                draggable={!readOnly}
                 onDragStart={(e) => { setDragId(it.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(it.id)); }}
                 onDragEnd={reset}
                 onDragOver={(e) => {

@@ -194,7 +194,7 @@ export function ProjectPage({ id, tab, query }) {
   );
 }
 
-function IssueCard({ it }) {
+export function IssueCard({ it }) {
   const overdue = it.due_date && it.status !== 'done' && it.due_date < todayStr();
   return (
     <>
@@ -210,7 +210,7 @@ function IssueCard({ it }) {
     </>
   );
 }
-function IdeaCard({ it }) {
+export function IdeaCard({ it }) {
   return (
     <>
       <p className="card-title" style={{ marginTop: 0 }}>{it.title}</p>

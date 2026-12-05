@@ -9,7 +9,7 @@ import { ProjectsPage, ProjectPage } from './Projects.jsx';
 const NotesPage = lazy(() => import('./Notes.jsx')); // the editor is big: only load it when Notes is opened
 import CalendarPage from './Calendar.jsx';
 import SettingsPage from './Settings.jsx';
-import NewsPage from './News.jsx';
+const NewsPage = lazy(() => import('./News.jsx'));
 import TrashPage from './Trash.jsx';
 const AdminPage = lazy(() => import('./Admin.jsx'));
 
@@ -59,9 +59,9 @@ export default function App() {
   if (section === 'notes') page = <Suspense fallback={null}><NotesPage key="notes" noteId={b ? Number(b) : null} /></Suspense>;
   else if (section === 'calendar') page = <CalendarPage key="cal" user={session.user} />;
   else if (section === 'settings') page = <SettingsPage user={session.user} onUser={setUser} theme={theme} onTheme={(t) => { setTheme(t); applyTheme(t); savePref({ theme: t }); }} onLogout={logout} mail={session.mail} />;
-  else if (section === 'news') page = <NewsPage key="news" />;
+  else if (section === 'news') page = <Suspense fallback={null}><NewsPage key="news" /></Suspense>;
   else if (section === 'trash') page = <TrashPage key="trash" />;
-  else if (section === 'admin') page = <Suspense fallback={null}><AdminPage me={session.user} sub={b} id={b === 'users' && c ? Number(c) : null} /></Suspense>;
+  else if (section === 'admin') page = <Suspense fallback={null}><AdminPage me={session.user} parts={route.parts} query={route.query} /></Suspense>;
   else if (a === 'p' && b) page = <ProjectPage key={b} id={Number(b)} tab={c === 'ideas' ? 'ideas' : 'board'} query={route.query} />;
   else page = <ProjectsPage />;
 

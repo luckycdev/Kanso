@@ -581,3 +581,67 @@ html { scrollbar-gutter: stable; }
 .viewer-desc { white-space: pre-wrap; overflow-wrap: anywhere; }
 .check-row { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
 .admin td, .admin .kv, .admin .viewer-body, .news-body, .news-title { user-select: text; }
+
+/* admin: clickable overview, viewers, browse, database */
+button.stat { all: unset; box-sizing: border-box; display: block; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; transition: border-color .15s, transform .15s; }
+button.stat:hover { border-color: var(--line2); transform: translateY(-1px); }
+button.stat:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.user-link { color: inherit; text-decoration: none; border-bottom: 1px dashed var(--line2); }
+.user-link:hover { color: var(--accent); border-color: var(--accent); }
+.admin-row.link { cursor: pointer; } .admin-row.link:hover .linkish { color: var(--accent); }
+.table tr.gone td { color: var(--muted); }
+.modal.xwide { max-width: 1100px; }
+.viewer-meta { margin-bottom: 4px; }
+.viewer-doc { margin-top: 18px; max-height: 64vh; overflow: auto; padding-right: 6px; }
+.richdoc .prose.readonly { outline: none; }
+.richdoc .prose { min-height: 0; }
+.proj-view-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+.proj-view-head .viewer-title { margin: 0; }
+img.proj-badge { object-fit: cover; background: none; }
+.proj-view-board { max-height: 62vh; overflow: auto; margin: 10px 0; }
+.proj-view-board .card { cursor: pointer; }
+.proj-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.proj-tile { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); transition: border-color .15s; }
+.proj-tile:hover { border-color: var(--line2); }
+.proj-tile.gone { opacity: .55; }
+.proj-tile-text { display: flex; flex-direction: column; min-width: 0; }
+.proj-tile-text b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-badge.sm { width: 34px; height: 34px; border-radius: 10px; font-size: 15px; }
+.img-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.img-tile { all: unset; box-sizing: border-box; cursor: pointer; position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--col); }
+.img-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.img-tile:hover { border-color: var(--line2); }
+.img-flag, .img-owner { position: absolute; left: 6px; bottom: 6px; right: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: color-mix(in srgb, var(--bg) 85%, transparent); color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.img-flag { right: auto; }
+.img-view { text-align: center; background: var(--col); border-radius: 12px; padding: 12px; }
+.img-view img { max-width: 100%; max-height: 70vh; border-radius: 8px; }
+.mv-head { display: flex; align-items: center; gap: 10px; margin: 6px 0 12px; }
+.mv-head b { min-width: 150px; text-align: center; font-weight: 500; }
+.mv-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.mv-dow { font-size: 11px; color: var(--muted); letter-spacing: .05em; padding: 6px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.mv-day { min-height: 96px; padding: 4px 5px 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
+.mv-day.out { background: color-mix(in srgb, var(--col) 60%, transparent); }
+.mv-day.out .mv-n { color: var(--muted); }
+.mv-day.today .mv-n { color: var(--accent); font-weight: 600; }
+.mv-n { font-size: 12px; margin-bottom: 3px; }
+.mv-ev { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: pointer; font-size: 12px; line-height: 1.35; padding: 1px 5px; margin-bottom: 2px; border-radius: 5px; border-left: 3px solid var(--ec); background: color-mix(in srgb, var(--ec) 12%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-ev:hover { background: color-mix(in srgb, var(--ec) 24%, transparent); }
+.db { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; }
+.db-tables { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 20px; }
+.db-t { all: unset; cursor: pointer; display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; border-radius: 8px; font-size: 14px; }
+.db-t:hover { background: var(--hover); } .db-t.on { background: var(--hover); font-weight: 500; }
+.db-table td { font: 12.5px var(--mono); max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.db-table td:hover { background: var(--hover); }
+.news-editor { max-width: 860px; }
+.news-title-input { width: 100%; border: 0; outline: 0; background: transparent; font: 400 30px/1.2 var(--serif); margin: 6px 0 14px; padding: 0; }
+.richdoc.editing { border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 0 22px 18px; }
+.richdoc.editing .prose { min-height: 280px; padding-top: 14px; }
+.rd-bar { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px; align-items: center; padding: 10px 0; background: var(--card); border-bottom: 1px solid var(--line); }
+.rd-bar button { border: 0; background: none; color: var(--soft); padding: 4px 9px; border-radius: 7px; cursor: pointer; font-size: 13.5px; display: inline-flex; align-items: center; }
+.rd-bar button:hover { background: var(--hover); color: var(--fg); }
+.rd-bar button.on { background: var(--hover); color: var(--accent); }
+.rd-sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+.rd-link { display: flex; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 760px) { .db { grid-template-columns: 1fr; } .db-tables { position: static; flex-direction: row; flex-wrap: wrap; } .mv-day { min-height: 64px; } }
+.richdoc .prose.readonly { min-height: 0; padding-bottom: 0; }
+.richdoc .prose.readonly > :last-child { margin-bottom: 0; }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
-import { LinkText, toast } from './ui.jsx';
+import { toast } from './ui.jsx';
+import { RichDoc } from './Notes.jsx';
 import { fmtDate } from './util.js';
 
 export default function NewsPage() {
@@ -25,7 +26,7 @@ export default function NewsPage() {
             <span className="muted small">{fmtDate(n.created_at)}{n.updated_at !== n.created_at ? ' · edited' : ''}</span>
           </div>
           <h3 className="news-title">{n.title}</h3>
-          {n.body && <div className="news-body"><LinkText text={n.body} /></div>}
+          {n.body && <RichDoc content={n.body} />}
         </article>
       ))}
     </div>

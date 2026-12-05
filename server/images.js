@@ -47,7 +47,9 @@ router.get('/:uuid', (req, res, next) => {
   try {
     const id = String(req.params.uuid);
     if (!UUID.test(id)) throw httpError(404, 'Not found');
-    const r = db.prepare('SELECT mime FROM images WHERE uuid=? AND user_id=?').get(id, req.user.id);
+    // Your own images; any image for an admin; and images used in site news for everyone signed in.
+    const r = db.prepare(`SELECT mime FROM images WHERE uuid=? AND (user_id=? OR ?=1 OR EXISTS (SELECT 1 FROM news WHERE INSTR(body, ?) > 0))`)
+      .get(id, req.user.id, req.user.is_admin ? 1 : 0, `/api/images/${id}`);
     if (!r) throw httpError(404, 'Not found');
     let data; try { data = fs.readFileSync(fileOf(id)); } catch { throw httpError(404, 'Not found'); }
     res.set({
@@ -66,6 +68,10 @@ export const ownsImage = (userId, url) => {
   return !!m && !!db.prepare('SELECT 1 FROM images WHERE uuid=? AND user_id=?').get(m[1], userId);
 };
 
+export function deleteImage(uuid) {
+  try { fs.unlinkSync(fileOf(uuid)); } catch { /* already gone */ }
+  db.prepare('DELETE FROM images WHERE uuid=?').run(uuid);
+}
 // Delete a person's image files (used when they delete their account).
 export function removeUserImages(userId) {
   for (const r of db.prepare('SELECT uuid FROM images WHERE user_id=?').all(userId)) { try { fs.unlinkSync(fileOf(r.uuid)); } catch { /* already gone */ } }
@@ -77,6 +83,7 @@ export function purgeImages() {
   const used = new Set(), re = /\/api\/images\/([0-9a-f-]{36})/g;
   for (const r of db.prepare("SELECT content FROM notes WHERE content LIKE '%/api/images/%'").iterate()) for (const m of r.content.matchAll(re)) used.add(m[1]);
   for (const r of db.prepare('SELECT icon FROM projects WHERE icon IS NOT NULL').iterate()) for (const m of r.icon.matchAll(re)) used.add(m[1]);
+  for (const r of db.prepare("SELECT body FROM news WHERE body LIKE '%/api/images/%'").iterate()) for (const m of r.body.matchAll(re)) used.add(m[1]);
   const t = now(), cutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString(), known = new Set();
   for (const img of db.prepare('SELECT id, uuid, orphaned_at FROM images').all()) {
     known.add(img.uuid);

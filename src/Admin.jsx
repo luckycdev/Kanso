@@ -1,25 +1,33 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api.js';
-import { ConfirmButton, Field, LinkText, Modal, toast } from './ui.jsx';
-import { ago, fmtBytes, fmtDate, fmtWhen, go, setPageName } from './util.js';
+import { ConfirmButton, Field, Modal, toast } from './ui.jsx';
+import {
+  ago, fmtBytes, fmtDate, fmtWhen, go, setPageName, ISSUE_COLUMNS, IDEA_COLUMNS, LEVELS, ISSUE_TYPES,
+  occursOn, describeRecurrence, todayStr, monthStart, addMonths, addDays, weekStart, fmtMonth, fmtTime, dow,
+} from './util.js';
+import { RichDoc } from './Notes.jsx';
+import Kanban from './Kanban.jsx';
+import { IssueCard, IdeaCard } from './Projects.jsx';
 
 /* Admin area. The server refuses every /api/admin request from a non-admin, so this page is only a view;
-   everything shown here is rendered as text (React escapes it), never as HTML. */
-export default function AdminPage({ me, sub, id }) {
-  const tab = ['users', 'news', 'log'].includes(sub) ? sub : 'overview';
+   everything shown here goes through React (escaped text) or the note renderer (no raw HTML). */
+export default function AdminPage({ me, parts, query }) {
+  const sub = parts[1];
+  const tab = ['users', 'browse', 'news', 'log'].includes(sub) ? sub : 'overview';
   useEffect(() => { setPageName('Admin'); }, []);
   return (
     <div className="page admin">
       <div className="page-head">
         <h1>Admin</h1>
         <div className="seg">
-          {[['overview', 'Overview'], ['users', 'Accounts'], ['news', 'News'], ['log', 'Activity']].map(([k, l]) => (
+          {[['overview', 'Overview'], ['users', 'Accounts'], ['browse', 'Browse'], ['news', 'News'], ['log', 'Activity']].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => go(k === 'overview' ? '/admin' : `/admin/${k}`)}>{l}</button>
           ))}
         </div>
       </div>
       {tab === 'overview' && <Overview />}
-      {tab === 'users' && (id ? <UserDetail key={id} id={id} me={me} /> : <Users />)}
+      {tab === 'users' && (parts[2] ? <UserDetail key={parts[2]} id={Number(parts[2])} me={me} /> : <Users filter={query.get('filter') || ''} />)}
+      {tab === 'browse' && <Browse kind={parts[2] || 'notes'} table={parts[3]} />}
       {tab === 'news' && <NewsAdmin />}
       {tab === 'log' && <Log />}
     </div>
@@ -29,30 +37,51 @@ export default function AdminPage({ me, sub, id }) {
 function useLoad(url) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
-  const load = useCallback(() => api.get(url).then((d) => { setData(d); setErr(''); }).catch((e) => setErr(e.message)), [url]);
+  const load = useCallback(() => (url ? api.get(url).then((d) => { setData(d); setErr(''); }).catch((e) => setErr(e.message)) : null), [url]);
   useEffect(() => { load(); }, [load]);
   return [data, load, err];
 }
 const run = async (fn, msg, after) => { try { const r = await fn(); if (msg) toast(msg); if (after) after(r); return r; } catch (e) { toast(e.message); return null; } };
+const UserLink = ({ id, email }) => <a className="user-link" href={`#/admin/users/${id}`} onClick={(e) => e.stopPropagation()}>{email}</a>;
+const labelOf = (list, id) => list.find((x) => x.id === id)?.label || id;
 
 /* ---------- overview ---------- */
 function Overview() {
   const [o, load, err] = useLoad('/api/admin/overview');
   if (err) return <div className="empty">{err}</div>;
   if (!o) return null;
-  const stat = (label, v, hint) => <div className="stat"><div className="stat-v">{v}</div><div className="stat-l">{label}</div>{hint && <div className="muted small">{hint}</div>}</div>;
+  const Stat = ({ label, v, hint, to }) => (
+    <button className="stat" onClick={() => go(to)}><div className="stat-v">{v}</div><div className="stat-l">{label}</div>{hint && <div className="muted small">{hint}</div>}</button>
+  );
   const setSignup = (v) => run(() => api.patch('/api/admin/settings', { signup: v }), 'Saved', load);
   return (
     <>
       <div className="stats">
-        {stat('Accounts', o.users, `${o.signups7d} new this week · limit ${o.maxUsers}`)}
-        {stat('Active this week', o.active7d)}
-        {stat('Admins', o.admins, o.disabled ? `${o.disabled} disabled accounts` : null)}
-        {stat('Projects', o.projects, `${o.issues} issues · ${o.ideas} ideas`)}
-        {stat('Notes', o.notes, `${o.trashed} items in Recently deleted`)}
-        {stat('Calendar entries', o.events)}
-        {stat('Images', o.images, fmtBytes(o.imageBytes))}
-        {stat('Database', fmtBytes(o.dbBytes))}
+        <Stat label="Accounts" v={o.users} hint={`limit ${o.maxUsers}`} to="/admin/users" />
+        <Stat label="New this week" v={o.signups7d} to="/admin/users?filter=new" />
+        <Stat label="Active this week" v={o.active7d} to="/admin/users?filter=active" />
+        <Stat label="Admins" v={o.admins} to="/admin/users?filter=admins" />
+        <Stat label="Disabled" v={o.disabled} to="/admin/users?filter=disabled" />
+        <Stat label="Projects" v={o.projects} hint={`${o.issues} issues · ${o.ideas} ideas`} to="/admin/browse/projects" />
+        <Stat label="Notes" v={o.notes} hint={`${o.trashed} items in Recently deleted`} to="/admin/browse/notes" />
+        <Stat label="Calendar entries" v={o.events} to="/admin/browse/events" />
+        <Stat label="Images" v={o.images} hint={fmtBytes(o.imageBytes)} to="/admin/browse/images" />
+        <Stat label="Database" v={fmtBytes(o.dbBytes)} hint="Browse all tables" to="/admin/browse/database" />
+      </div>
+      <div className="admin-grid">
+        <div className="section card">
+          <h2>Admins</h2>
+          {o.adminList.map((a) => (
+            <div key={a.id} className="kv link" onClick={() => go(`/admin/users/${a.id}`)}>
+              <span>#{a.id} {a.email}</span><span>{a.env ? <span className="tag-pill">from .env</span> : <span className="muted small">set on the site</span>}</span>
+            </div>
+          ))}
+          <p className="muted small" style={{ marginTop: 10 }}>Accounts in ADMIN_EMAILS (.env) are always admins and can't be demoted here.</p>
+        </div>
+        <div className="section card">
+          <h2>Newest accounts</h2>
+          {o.recent.map((u) => <div key={u.id} className="kv link" onClick={() => go(`/admin/users/${u.id}`)}><span>#{u.id} {u.email}</span><span className="muted">{fmtDate(u.created_at)}</span></div>)}
+        </div>
       </div>
       <div className="section card">
         <h2>Site</h2>
@@ -64,27 +93,24 @@ function Overview() {
           </div>
         </div>
         <div className="kv"><span>Email</span><span>{o.mail ? 'Set up' : 'Not set up (reset links are shown to you and printed in the server log)'}</span></div>
-        <div className="kv"><span>Admins from .env</span><span>{o.envAdmins.length ? o.envAdmins.join(', ') : 'none (ADMIN_EMAILS is empty)'}</span></div>
-      </div>
-      <div className="section card">
-        <h2>Newest accounts</h2>
-        {o.recent.map((u) => <div key={u.id} className="kv link" onClick={() => go(`/admin/users/${u.id}`)}><span>#{u.id} {u.email}</span><span className="muted">{fmtDate(u.created_at)}</span></div>)}
       </div>
     </>
   );
 }
 
 /* ---------- accounts ---------- */
-function Users() {
+const FILTERS = [['', 'All'], ['active', 'Active this week'], ['new', 'New this week'], ['admins', 'Admins'], ['disabled', 'Disabled']];
+function Users({ filter }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState(null);
   const [adding, setAdding] = useState(false);
-  const load = useCallback(() => api.get(`/api/admin/users?q=${encodeURIComponent(q)}`).then(setRows).catch((e) => toast(e.message)), [q]);
+  const load = useCallback(() => api.get(`/api/admin/users?q=${encodeURIComponent(q)}&filter=${filter}`).then(setRows).catch((e) => toast(e.message)), [q, filter]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load]);
   return (
     <>
       <div className="admin-bar">
-        <input className="input" placeholder="Search by email or id" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 340 }} />
+        <input className="input" placeholder="Search by email or id" value={q} onChange={(e) => setQ(e.target.value)} style={{ maxWidth: 300 }} />
+        <div className="seg">{FILTERS.map(([k, l]) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => go(k ? `/admin/users?filter=${k}` : '/admin/users')}>{l}</button>)}</div>
         <span className="spacer" />
         <button className="btn" onClick={() => setAdding(true)}>New account</button>
       </div>
@@ -96,7 +122,7 @@ function Users() {
               {rows.map((u) => (
                 <tr key={u.id} onClick={() => go(`/admin/users/${u.id}`)}>
                   <td className="muted">{u.id}</td>
-                  <td>{u.email} {u.is_admin ? <span className="tag-pill">Admin</span> : null} {u.disabled ? <span className="tag-pill danger">Disabled</span> : null}</td>
+                  <td>{u.email} {u.is_admin ? <span className="tag-pill">Admin{u.env_admin ? ' · .env' : ''}</span> : null} {u.disabled ? <span className="tag-pill danger">Disabled</span> : null}</td>
                   <td className="muted">{fmtDate(u.created_at)}</td>
                   <td className="muted">{ago(u.last_seen || u.last_login)}</td>
                   <td>{u.projects}</td><td>{u.notes}</td><td>{u.events}</td><td className="muted">{fmtBytes(u.image_bytes)}</td>
@@ -133,24 +159,21 @@ function NewAccount({ onClose, onDone }) {
   );
 }
 
+/* ---------- one account ---------- */
 function UserDetail({ id, me }) {
   const [d, load, err] = useLoad(`/api/admin/users/${id}`);
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [link, setLink] = useState('');
-  const [viewNote, setViewNote] = useState(null);
-  const [viewProject, setViewProject] = useState(null);
-  const [evQ, setEvQ] = useState('');
+  const [view, setView] = useState(null); // { kind, id, deleted }
+  const [calMode, setCalMode] = useState('month');
   useEffect(() => { if (d) setEmail(d.user.email); }, [d]);
   if (err) return <div className="empty">{err} <a href="#/admin/users">Back to accounts</a></div>;
   if (!d) return null;
   const u = d.user, self = u.id === me.id, base = `/api/admin/users/${u.id}`;
   const patch = (body, msg) => run(() => api.patch(base, body), msg, load);
   const action = (a, msg) => run(() => api.post(`${base}/action`, { action: a }), msg, load);
-  const item = (kind, itemId, op, msg) => run(() => api.post(`${base}/${kind}/${itemId}/${op}`), msg, load);
   const prefs = u.prefs || {};
-  const cals = Object.fromEntries(d.calendars.map((c) => [c.id, c]));
-  const events = d.events.filter((e) => !evQ || e.title.toLowerCase().includes(evQ.toLowerCase()));
   const live = (x) => !x.deleted_at;
   return (
     <>
@@ -158,7 +181,7 @@ function UserDetail({ id, me }) {
       <div className="user-head">
         <h2 className="user-email">{u.email}</h2>
         <span className="muted">#{u.id}</span>
-        {u.is_admin ? <span className="tag-pill">Admin{u.env_admin ? ' (.env)' : ''}</span> : null}
+        {u.is_admin ? <span className="tag-pill">Admin{u.env_admin ? ' · from .env' : ''}</span> : null}
         {u.disabled ? <span className="tag-pill danger">Disabled</span> : null}
         {self && <span className="tag-pill">You</span>}
       </div>
@@ -215,114 +238,351 @@ function UserDetail({ id, me }) {
       <div className="section card">
         <h2>Projects ({d.projects.length})</h2>
         {!d.projects.length && <p className="muted">None.</p>}
-        {d.projects.map((p) => (
-          <div key={p.id} className={'admin-row' + (p.deleted_at ? ' gone' : '')}>
-            <span className="dot" style={{ background: p.color }} />
-            <button className="linkish" onClick={() => setViewProject(p.id)}>{p.name}</button>
-            <span className="muted small">{p.issues} issues · {p.ideas} ideas{p.deleted_at ? ` · deleted ${ago(p.deleted_at)}` : ''}</span>
-            <span className="spacer" />
-            {p.deleted_at
-              ? <><button className="btn sm" onClick={() => item('projects', p.id, 'restore', 'Restored')}>Restore</button><ConfirmButton label="Delete forever" confirmLabel="Sure?" className="btn ghost sm danger" onConfirm={() => item('projects', p.id, 'purge', 'Deleted forever')} /></>
-              : <ConfirmButton label="Delete" confirmLabel="Move to Recently deleted?" className="btn ghost sm danger" onConfirm={() => item('projects', p.id, 'trash', 'Moved to Recently deleted')} />}
-          </div>
-        ))}
+        <div className="proj-tiles">
+          {d.projects.map((p) => (
+            <button key={p.id} className={'proj-tile' + (p.deleted_at ? ' gone' : '')} onClick={() => setView({ kind: 'project', uid: u.id, id: p.id })}>
+              <span className="proj-badge sm" style={{ '--pc': p.color }}>{p.name.slice(0, 1).toUpperCase()}</span>
+              <span className="proj-tile-text"><b>{p.name}</b><span className="muted small">{p.issues} issues · {p.ideas} ideas{p.deleted_at ? ` · deleted ${ago(p.deleted_at)}` : ''}</span></span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="section card">
         <h2>Notes ({d.notes.length})</h2>
         {!d.notes.length && <p className="muted">None.</p>}
         {d.notes.map((n) => (
-          <div key={n.id} className={'admin-row' + (n.deleted_at ? ' gone' : '')}>
-            <button className="linkish" onClick={() => setViewNote(n.id)}>{n.pinned ? '📌 ' : ''}{n.title}</button>
+          <div key={n.id} className={'admin-row link' + (n.deleted_at ? ' gone' : '')} onClick={() => setView({ kind: 'note', uid: u.id, id: n.id })}>
+            <span className="linkish">{n.pinned ? '● ' : ''}{n.title}</span>
             <span className="muted small">{fmtBytes(n.size)} · edited {ago(n.updated_at)}{n.deleted_at ? ` · deleted ${ago(n.deleted_at)}` : ''}</span>
-            <span className="spacer" />
-            {n.deleted_at
-              ? <><button className="btn sm" onClick={() => item('notes', n.id, 'restore', 'Restored')}>Restore</button><ConfirmButton label="Delete forever" confirmLabel="Sure?" className="btn ghost sm danger" onConfirm={() => item('notes', n.id, 'purge', 'Deleted forever')} /></>
-              : <ConfirmButton label="Delete" confirmLabel="Move to Recently deleted?" className="btn ghost sm danger" onConfirm={() => item('notes', n.id, 'trash', 'Moved to Recently deleted')} />}
           </div>
         ))}
       </div>
 
       <div className="section card">
-        <div className="card-head"><h2>Calendar ({d.eventCount})</h2><span className="spacer" /><input className="input" style={{ maxWidth: 220 }} placeholder="Filter" value={evQ} onChange={(e) => setEvQ(e.target.value)} /></div>
+        <div className="card-head">
+          <h2>Calendar ({d.eventCount})</h2><span className="spacer" />
+          <div className="seg">{[['month', 'Month'], ['list', 'List']].map(([k, l]) => <button key={k} className={calMode === k ? 'on' : ''} onClick={() => setCalMode(k)}>{l}</button>)}</div>
+        </div>
         <p className="muted small">Calendars: {d.calendars.map((c) => c.name).join(', ') || 'none'}{d.eventCount > d.events.length ? ` · showing the first ${d.events.length}` : ''}</p>
-        <div className="table-wrap tall">
-          <table className="table">
-            <thead><tr><th>Date</th><th>Time</th><th>Title</th><th>Repeats</th><th>Calendar</th></tr></thead>
-            <tbody>
-              {events.map((e) => (
-                <tr key={e.id} className="static">
-                  <td className="muted">{e.someday ? 'Someday' : e.start_date}</td>
-                  <td className="muted">{e.start_time ? `${e.start_time}${e.end_time ? `–${e.end_time}` : ''}` : ''}</td>
-                  <td>{e.starred ? '★ ' : ''}{e.hl ? <span className="dot" style={{ background: e.hl }} /> : null} {e.title}</td>
-                  <td className="muted">{e.rec_freq === 'none' ? '' : e.rec_freq}</td>
-                  <td className="muted">{cals[e.calendar_id]?.name || ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        {calMode === 'month'
+          ? <MonthView events={d.events} calendars={d.calendars} onOpen={(e) => setView({ kind: 'event', uid: u.id, id: e.id, event: e, cal: d.calendars.find((c) => c.id === e.calendar_id) })} />
+          : <EventList events={d.events} calendars={d.calendars} onOpen={(e) => setView({ kind: 'event', uid: u.id, id: e.id, event: e, cal: d.calendars.find((c) => c.id === e.calendar_id) })} />}
+      </div>
+
+      <div className="section card">
+        <h2>Images ({d.images.length})</h2>
+        {!d.images.length && <p className="muted">None.</p>}
+        <div className="img-grid">
+          {d.images.map((im) => (
+            <button key={im.uuid} className="img-tile" onClick={() => setView({ kind: 'image', uid: u.id, id: im.uuid, image: im })} title={`${fmtBytes(im.size)} · ${fmtDate(im.created_at)}`}>
+              <img src={`/api/images/${im.uuid}`} alt="" loading="lazy" />
+              {im.orphaned_at && <span className="img-flag">unused</span>}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="admin-grid">
-        <div className="section card">
-          <h2>Signed-in devices</h2>
-          {!d.sessions.length && <p className="muted">None.</p>}
-          {d.sessions.map((s, i) => <div key={i} className="kv"><span>Signed in {fmtDate(s.created_at)}</span><span className="muted">active {ago(s.last_seen)}</span></div>)}
-        </div>
-        <div className="section card">
-          <h2>Images ({d.images.length})</h2>
-          {!d.images.length && <p className="muted">None.</p>}
-          <div className="table-wrap short">
-            {d.images.map((im) => <div key={im.uuid} className="kv"><span className="muted small">{im.mime.replace('image/', '')} · {fmtDate(im.created_at)}{im.orphaned_at ? ' · unused' : ''}</span><span>{fmtBytes(im.size)}</span></div>)}
-          </div>
-        </div>
+      <div className="section card">
+        <h2>Signed-in devices</h2>
+        {!d.sessions.length && <p className="muted">None.</p>}
+        {d.sessions.map((s, i) => <div key={i} className="kv"><span>Signed in {fmtWhen(s.created_at)}</span><span className="muted">active {ago(s.last_seen)}</span></div>)}
       </div>
 
       <div className="section card danger-zone">
         <h2>Danger zone</h2>
-        <p className="muted small">Clearing notes or projects moves them to Recently deleted, so they can still be restored for 90 days. Calendar entries and deleted accounts can't be brought back.</p>
+        <p className="muted small">Clearing notes or projects moves them to Recently deleted, so they can still be restored for 90 days. Calendar entries, images and deleted accounts can't be brought back.</p>
         <div className="btn-row">
           <ConfirmButton label="Clear all notes" className="btn danger" onConfirm={() => action('clear-notes', 'Notes moved to Recently deleted')} />
           <ConfirmButton label="Clear all projects" className="btn danger" onConfirm={() => action('clear-projects', 'Projects moved to Recently deleted')} />
           <ConfirmButton label="Delete all calendar entries" className="btn danger" onConfirm={() => action('clear-calendar', 'Calendar cleared')} />
+          <ConfirmButton label="Delete all images" className="btn danger" onConfirm={() => action('delete-images', 'Images deleted')} />
           <ConfirmButton label="Empty Recently deleted" className="btn danger" onConfirm={() => action('empty-trash', 'Emptied')} />
           {!self && !u.env_admin && <ConfirmButton label="Delete account" confirmLabel={`Delete ${u.email} and everything in it?`} className="btn danger" onConfirm={() => run(() => api.del(base), 'Account deleted', () => go('/admin/users'))} />}
         </div>
       </div>
 
-      {viewNote && <NoteViewer url={`${base}/notes/${viewNote}`} onClose={() => setViewNote(null)} />}
-      {viewProject && <ProjectViewer url={`${base}/projects/${viewProject}`} onClose={() => setViewProject(null)} />}
+      {view && <Viewer view={view} onClose={() => setView(null)} onChanged={() => { setView(null); load(); }} />}
     </>
   );
 }
 
-function NoteViewer({ url, onClose }) {
-  const [n] = useLoad(url);
+/* ---------- viewers (shared by an account page and Browse) ---------- */
+function Viewer({ view, onClose, onChanged }) {
+  if (view.kind === 'note') return <NoteViewer {...view} onClose={onClose} onChanged={onChanged} />;
+  if (view.kind === 'project') return <ProjectViewer {...view} onClose={onClose} onChanged={onChanged} />;
+  if (view.kind === 'event') return <EventViewer {...view} onClose={onClose} onChanged={onChanged} />;
+  if (view.kind === 'image') return <ImageViewer {...view} onClose={onClose} onChanged={onChanged} />;
+  return null;
+}
+function TrashButtons({ uid, kind, id, deleted, onChanged }) {
+  const op = (o, msg) => run(() => api.post(`/api/admin/users/${uid}/${kind}/${id}/${o}`), msg, onChanged);
+  return deleted
+    ? <><button className="btn" onClick={() => op('restore', 'Restored')}>Restore</button><ConfirmButton label="Delete forever" confirmLabel="Sure? This can't be undone" onConfirm={() => op('purge', 'Deleted forever')} /></>
+    : <ConfirmButton label="Delete" confirmLabel="Move to Recently deleted?" onConfirm={() => op('trash', 'Moved to Recently deleted')} />;
+}
+
+function NoteViewer({ uid, id, onClose, onChanged }) {
+  const [n, , err] = useLoad(`/api/admin/users/${uid}/notes/${id}`);
   return (
-    <Modal onClose={onClose} wide>
+    <Modal onClose={onClose} className="xwide">
+      {err && <p className="error">{err}</p>}
       {n && <>
+        <div className="viewer-meta muted small">Note #{n.id} · created {fmtWhen(n.created_at)} · edited {fmtWhen(n.updated_at)}{n.deleted_at ? ` · in Recently deleted since ${fmtWhen(n.deleted_at)}` : ''}</div>
         <h3 className="viewer-title">{n.title}</h3>
-        <p className="muted small">Created {fmtWhen(n.created_at)} · edited {fmtWhen(n.updated_at)}{n.deleted_at ? ` · deleted ${fmtWhen(n.deleted_at)}` : ''}</p>
-        <pre className="viewer-body">{n.content || '(empty)'}</pre>
+        <div className="viewer-doc"><RichDoc content={n.content} /></div>
+        <div className="modal-foot"><TrashButtons uid={uid} kind="notes" id={n.id} deleted={!!n.deleted_at} onChanged={onChanged} /><span className="spacer" /><button className="btn" onClick={onClose}>Close</button></div>
       </>}
     </Modal>
   );
 }
-function ProjectViewer({ url, onClose }) {
-  const [d] = useLoad(url);
+
+function ProjectViewer({ uid, id, onClose, onChanged }) {
+  const [d, , err] = useLoad(`/api/admin/users/${uid}/projects/${id}`);
+  const [tab, setTab] = useState('board');
+  const [item, setItem] = useState(null);
   return (
-    <Modal onClose={onClose} wide>
+    <Modal onClose={onClose} className="xwide">
+      {err && <p className="error">{err}</p>}
       {d && <>
-        <h3 className="viewer-title">{d.project.name}</h3>
+        <div className="proj-view-head">
+          {d.project.icon ? <img className="proj-badge" src={d.project.icon} alt="" /> : <span className="proj-badge" style={{ '--pc': d.project.color }}>{d.project.name.slice(0, 1).toUpperCase()}</span>}
+          <div>
+            <h3 className="viewer-title">{d.project.name}</h3>
+            <div className="muted small">Created {fmtDate(d.project.created_at)}{d.project.github_repo ? ` · ${d.project.github_repo}` : ''}{d.project.deleted_at ? ` · in Recently deleted since ${fmtWhen(d.project.deleted_at)}` : ''}</div>
+          </div>
+          <span className="spacer" />
+          <div className="seg">
+            <button className={tab === 'board' ? 'on' : ''} onClick={() => setTab('board')}>Board · {d.issues.length}</button>
+            <button className={tab === 'ideas' ? 'on' : ''} onClick={() => setTab('ideas')}>Ideas · {d.ideas.length}</button>
+          </div>
+        </div>
         {d.project.description && <p className="viewer-desc">{d.project.description}</p>}
-        {d.project.github_repo && <p className="small muted">{d.project.github_repo}</p>}
-        <h2 style={{ margin: '18px 0 8px' }}>Issues ({d.issues.length})</h2>
-        {d.issues.map((i) => <div key={i.id} className="kv"><span>#{i.number} {i.title}</span><span className="muted small">{i.type} · {i.status.replace('_', ' ')} · {i.priority}</span></div>)}
-        <h2 style={{ margin: '18px 0 8px' }}>Ideas ({d.ideas.length})</h2>
-        {d.ideas.map((i) => <div key={i.id} className="kv"><span>{i.title}</span><span className="muted small">{i.status.replace('_', ' ')} · {i.urgency}</span></div>)}
+        <div className="proj-view-board">
+          <Kanban readOnly columns={tab === 'board' ? ISSUE_COLUMNS : IDEA_COLUMNS} items={tab === 'board' ? d.issues : d.ideas}
+            renderCard={(it) => (tab === 'board' ? <IssueCard it={it} /> : <IdeaCard it={it} />)}
+            onOpen={(it) => setItem({ ...it, kind: tab === 'board' ? 'issue' : 'idea' })} onMove={() => {}} />
+        </div>
+        {d.notes.length > 0 && <p className="muted small">Notes tagged with this project: {d.notes.map((n) => n.title).join(', ')}</p>}
+        <div className="modal-foot"><TrashButtons uid={uid} kind="projects" id={d.project.id} deleted={!!d.project.deleted_at} onChanged={onChanged} /><span className="spacer" /><button className="btn" onClick={onClose}>Close</button></div>
+        {item && (
+          <Modal onClose={() => setItem(null)}>
+            <div className="muted small">{item.kind === 'issue' ? `#${item.number} · ${labelOf(ISSUE_TYPES, item.type)} · ${labelOf(ISSUE_COLUMNS, item.status)}` : `Idea · ${labelOf(IDEA_COLUMNS, item.status)}`}</div>
+            <h3 className="viewer-title">{item.title}</h3>
+            <div className="kv"><span>{item.kind === 'issue' ? 'Priority' : 'Urgency'}</span><span>{labelOf(LEVELS, item.kind === 'issue' ? item.priority : item.urgency)}</span></div>
+            {item.due_date && <div className="kv"><span>Due</span><span>{item.due_date}</span></div>}
+            {item.github_url && <div className="kv"><span>Linked</span><span>{item.github_url}</span></div>}
+            <div className="kv"><span>Created</span><span>{fmtWhen(item.created_at)}</span></div>
+            {item.description ? <pre className="viewer-body">{item.description}</pre> : <p className="muted">No description.</p>}
+            <div className="modal-foot"><span className="spacer" /><button className="btn" onClick={() => setItem(null)}>Close</button></div>
+          </Modal>
+        )}
       </>}
     </Modal>
+  );
+}
+
+function EventViewer({ uid, event: e, cal, onClose, onChanged }) {
+  return (
+    <Modal onClose={onClose}>
+      <div className="muted small">{cal ? cal.name : 'Calendar entry'}{e.email ? ` · ${e.email}` : ''}</div>
+      <h3 className="viewer-title">{e.starred ? '★ ' : ''}{e.title}</h3>
+      <div className="kv"><span>When</span><span>{e.someday ? 'Someday list' : e.start_date}{e.start_time ? ` · ${fmtTime(e.start_time)}${e.end_time ? `–${fmtTime(e.end_time)}` : ''}` : ''}</span></div>
+      {e.rec_freq !== 'none' && <div className="kv"><span>Repeats</span><span>{describeRecurrence(e)}</span></div>}
+      {e.hl && <div className="kv"><span>Highlight</span><span><span className="dot" style={{ background: e.hl }} /> {e.hl}</span></div>}
+      {e.notes ? <pre className="viewer-body">{e.notes}</pre> : null}
+      <div className="modal-foot">
+        <ConfirmButton label="Delete" confirmLabel="Delete this entry? It can't be undone" onConfirm={() => run(() => api.post(`/api/admin/users/${uid}/events/${e.id}/delete`), 'Deleted', onChanged)} />
+        <span className="spacer" /><button className="btn" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
+function ImageViewer({ uid, id, image, onClose, onChanged }) {
+  return (
+    <Modal onClose={onClose} className="xwide">
+      <div className="img-view"><img src={`/api/images/${id}`} alt="" /></div>
+      <p className="muted small">{image.mime} · {fmtBytes(image.size)} · uploaded {fmtWhen(image.created_at)}{image.orphaned_at ? ' · not used in any note (removed automatically after 24 hours)' : ''}{image.email ? ` · ${image.email}` : ''}</p>
+      <div className="modal-foot">
+        <ConfirmButton label="Delete image" confirmLabel="Delete it? Notes using it will show a broken image" onConfirm={() => run(() => api.post(`/api/admin/users/${uid}/images/${id}/delete`), 'Image deleted', onChanged)} />
+        <span className="spacer" /><button className="btn" onClick={onClose}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
+/* A read-only month view of someone's calendar (repeating entries included). */
+function MonthView({ events, calendars, onOpen }) {
+  const [month, setMonth] = useState(monthStart(todayStr()));
+  const colors = useMemo(() => Object.fromEntries(calendars.map((c) => [c.id, c.color])), [calendars]);
+  const dated = events.filter((e) => !e.someday);
+  const someday = events.filter((e) => e.someday);
+  const start = weekStart(month);
+  const days = Array.from({ length: 42 }, (_, i) => addDays(start, i));
+  const today = todayStr();
+  return (
+    <>
+      <div className="mv-head">
+        <button className="btn sm" onClick={() => setMonth(addMonths(month, -1))}>‹</button>
+        <b>{fmtMonth(month)}</b>
+        <button className="btn sm" onClick={() => setMonth(addMonths(month, 1))}>›</button>
+        <button className="btn ghost sm" onClick={() => setMonth(monthStart(today))}>Today</button>
+      </div>
+      <div className="mv-grid">
+        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => <div key={w} className="mv-dow">{w}</div>)}
+        {days.map((s) => {
+          const list = dated.filter((e) => occursOn(e, s));
+          return (
+            <div key={s} className={'mv-day' + (s.slice(0, 7) !== month.slice(0, 7) ? ' out' : '') + (s === today ? ' today' : '') + (dow(s) === 0 || dow(s) === 6 ? ' wkend' : '')}>
+              <div className="mv-n">{Number(s.slice(8))}</div>
+              {list.slice(0, 5).map((e) => (
+                <button key={e.id} className="mv-ev" style={{ '--ec': e.hl || colors[e.calendar_id] || 'var(--muted)' }} onClick={() => onOpen(e)} title={e.title}>
+                  {e.start_time ? <span className="muted">{fmtTime(e.start_time)} </span> : null}{e.title}
+                </button>
+              ))}
+              {list.length > 5 && <div className="muted small">+{list.length - 5} more</div>}
+            </div>
+          );
+        })}
+      </div>
+      {someday.length > 0 && <>
+        <h2 style={{ margin: '18px 0 6px' }}>Someday ({someday.length})</h2>
+        {someday.map((e) => <div key={e.id} className="admin-row link" onClick={() => onOpen(e)}><span>{e.title}</span></div>)}
+      </>}
+    </>
+  );
+}
+function EventList({ events, calendars, onOpen }) {
+  const [q, setQ] = useState('');
+  const cals = Object.fromEntries(calendars.map((c) => [c.id, c.name]));
+  const list = events.filter((e) => !q || e.title.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <input className="input" style={{ maxWidth: 260, marginBottom: 10 }} placeholder="Filter" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="table-wrap tall">
+        <table className="table">
+          <thead><tr><th>Date</th><th>Time</th><th>Title</th><th>Repeats</th><th>Calendar</th></tr></thead>
+          <tbody>
+            {list.map((e) => (
+              <tr key={e.id} onClick={() => onOpen(e)}>
+                <td className="muted">{e.someday ? 'Someday' : e.start_date}</td>
+                <td className="muted">{e.start_time ? `${fmtTime(e.start_time)}${e.end_time ? `–${fmtTime(e.end_time)}` : ''}` : ''}</td>
+                <td>{e.starred ? '★ ' : ''}{e.hl ? <span className="dot" style={{ background: e.hl }} /> : null} {e.title}</td>
+                <td className="muted">{e.rec_freq === 'none' ? '' : describeRecurrence(e)}</td>
+                <td className="muted">{cals[e.calendar_id] || ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/* ---------- browse everything ---------- */
+const KINDS = [['notes', 'Notes'], ['projects', 'Projects'], ['events', 'Calendar'], ['images', 'Images'], ['database', 'Database']];
+function Browse({ kind, table }) {
+  const k = KINDS.some(([x]) => x === kind) ? kind : 'notes';
+  return (
+    <>
+      <div className="admin-bar"><div className="seg">{KINDS.map(([x, l]) => <button key={x} className={k === x ? 'on' : ''} onClick={() => go(`/admin/browse/${x}`)}>{l}</button>)}</div></div>
+      {k === 'database' ? <DbExplorer table={table} /> : <BrowseList key={k} kind={k} />}
+    </>
+  );
+}
+function BrowseList({ kind }) {
+  const [q, setQ] = useState('');
+  const [data, setData] = useState(null);
+  const [view, setView] = useState(null);
+  const load = useCallback((offset = 0) => api.get(`/api/admin/browse/${kind}?q=${encodeURIComponent(q)}&offset=${offset}`)
+    .then((r) => setData((cur) => (offset && cur ? { ...r, rows: [...cur.rows, ...r.rows] } : r))).catch((e) => toast(e.message)), [kind, q]);
+  useEffect(() => { const t = setTimeout(() => load(0), 200); return () => clearTimeout(t); }, [load]);
+  const open = (r) => {
+    if (kind === 'notes') setView({ kind: 'note', uid: r.user_id, id: r.id });
+    if (kind === 'projects') setView({ kind: 'project', uid: r.user_id, id: r.id });
+    if (kind === 'events') setView({ kind: 'event', uid: r.user_id, id: r.id, event: r, cal: r.calendar ? { name: r.calendar } : null });
+    if (kind === 'images') setView({ kind: 'image', uid: r.user_id, id: r.uuid, image: r });
+  };
+  return (
+    <>
+      <div className="admin-bar">
+        <input className="input" style={{ maxWidth: 320 }} placeholder={kind === 'images' ? 'Search by owner email' : 'Search by title or owner email'} value={q} onChange={(e) => setQ(e.target.value)} />
+        {data && <span className="muted small">{data.total} in total</span>}
+      </div>
+      {data && kind === 'images' && (
+        <div className="img-grid">
+          {data.rows.map((r) => (
+            <button key={r.uuid} className="img-tile" onClick={() => open(r)} title={`${r.email} · ${fmtBytes(r.size)}`}>
+              <img src={`/api/images/${r.uuid}`} alt="" loading="lazy" />
+              <span className="img-owner">{r.email}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {data && kind !== 'images' && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              {kind === 'notes' && <tr><th>Title</th><th>Owner</th><th>Project</th><th>Size</th><th>Edited</th></tr>}
+              {kind === 'projects' && <tr><th>Name</th><th>Owner</th><th>Issues</th><th>Ideas</th><th>Created</th></tr>}
+              {kind === 'events' && <tr><th>Date</th><th>Time</th><th>Title</th><th>Owner</th><th>Calendar</th></tr>}
+            </thead>
+            <tbody>
+              {data.rows.map((r) => (
+                <tr key={r.id} onClick={() => open(r)} className={r.deleted_at ? 'gone' : ''}>
+                  {kind === 'notes' && <><td>{r.title}{r.deleted_at ? <span className="tag-pill" style={{ marginLeft: 8 }}>deleted</span> : null}</td><td><UserLink id={r.user_id} email={r.email} /></td><td className="muted">{r.project || ''}</td><td className="muted">{fmtBytes(r.size)}</td><td className="muted">{ago(r.updated_at)}</td></>}
+                  {kind === 'projects' && <><td><span className="dot" style={{ background: r.color }} /> {r.name}{r.deleted_at ? <span className="tag-pill" style={{ marginLeft: 8 }}>deleted</span> : null}</td><td><UserLink id={r.user_id} email={r.email} /></td><td>{r.issues}</td><td>{r.ideas}</td><td className="muted">{fmtDate(r.created_at)}</td></>}
+                  {kind === 'events' && <><td className="muted">{r.someday ? 'Someday' : r.start_date}</td><td className="muted">{r.start_time ? fmtTime(r.start_time) : ''}</td><td>{r.starred ? '★ ' : ''}{r.title}{r.rec_freq !== 'none' ? ' ↻' : ''}</td><td><UserLink id={r.user_id} email={r.email} /></td><td className="muted">{r.calendar || ''}</td></>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!data.rows.length && <div className="empty">Nothing found.</div>}
+        </div>
+      )}
+      {data && data.rows.length < data.total && data.rows.length % 100 === 0 && <p style={{ textAlign: 'center' }}><button className="btn" onClick={() => load(data.rows.length)}>Load more</button></p>}
+      {view && <Viewer view={view} onClose={() => setView(null)} onChanged={() => { setView(null); load(0); }} />}
+    </>
+  );
+}
+
+function DbExplorer({ table }) {
+  const [tables] = useLoad('/api/admin/db');
+  const [data, setData] = useState(null);
+  const [cell, setCell] = useState(null);
+  useEffect(() => { setData(null); if (table) api.get(`/api/admin/db/${encodeURIComponent(table)}`).then(setData).catch((e) => toast(e.message)); }, [table]);
+  const more = () => api.get(`/api/admin/db/${encodeURIComponent(table)}?offset=${data.rows.length}`).then((r) => setData({ ...r, rows: [...data.rows, ...r.rows] }));
+  return (
+    <div className="db">
+      <div className="db-tables">
+        {(tables || []).map((t) => (
+          <button key={t.name} className={'db-t' + (t.name === table ? ' on' : '')} onClick={() => go(`/admin/browse/database/${t.name}`)}>
+            <span>{t.name}</span><span className="muted small">{t.rows}</span>
+          </button>
+        ))}
+      </div>
+      <div className="db-main">
+        {!table && <div className="empty">Pick a table. This view is read-only, and password hashes, session tokens, reset codes and calendar-link secrets are never sent.</div>}
+        {data && <>
+          <p className="muted small">{data.total} rows{data.hidden.length ? ` · hidden for safety: ${data.hidden.join(', ')}` : ''} · newest first · long text is cut at 300 characters (click a cell to see it)</p>
+          <div className="table-wrap tall">
+            <table className="table db-table">
+              <thead><tr>{data.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+              <tbody>
+                {data.rows.map((r, i) => (
+                  <tr key={i} className="static">
+                    {data.columns.map((c) => <td key={c} onClick={() => setCell({ c, v: r[c] })}>{r[c] === null ? <span className="muted">null</span> : String(r[c])}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.rows.length < data.total && <p style={{ textAlign: 'center' }}><button className="btn" onClick={more}>Load more</button></p>}
+        </>}
+      </div>
+      {cell && <Modal onClose={() => setCell(null)} wide><h3 className="viewer-title">{table}.{cell.c}</h3><pre className="viewer-body">{cell.v === null ? 'null' : String(cell.v)}</pre></Modal>}
+    </div>
   );
 }
 
@@ -330,6 +590,7 @@ function ProjectViewer({ url, onClose }) {
 function NewsAdmin() {
   const [items, load] = useLoad('/api/admin/news');
   const [edit, setEdit] = useState(null); // null | {} (new) | item
+  if (edit) return <NewsEditor item={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />;
   return (
     <>
       <div className="admin-bar"><span className="muted">Posts show for everyone under News in the sidebar, with a dot until they've read them.</span><span className="spacer" /><button className="btn primary" onClick={() => setEdit({})}>New post</button></div>
@@ -338,16 +599,15 @@ function NewsAdmin() {
         <div key={n.id} className="section card news-item">
           <div className="news-meta">
             {n.pinned ? <span className="tag-pill">Pinned</span> : null}
-            <span className="muted small">{fmtWhen(n.created_at)}{n.author ? ` · ${n.author}` : ''}</span>
+            <span className="muted small">{fmtWhen(n.created_at)}{n.author ? ` · ${n.author}` : ''}{n.updated_at !== n.created_at ? ' · edited' : ''}</span>
             <span className="spacer" />
             <button className="btn sm" onClick={() => setEdit(n)}>Edit</button>
             <ConfirmButton label="Delete" confirmLabel="Sure?" className="btn ghost sm danger" onConfirm={() => run(() => api.del(`/api/admin/news/${n.id}`), 'Deleted', load)} />
           </div>
           <h3 className="news-title">{n.title}</h3>
-          {n.body && <div className="news-body"><LinkText text={n.body} /></div>}
+          {n.body && <RichDoc content={n.body} />}
         </div>
       ))}
-      {edit && <NewsEditor item={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load(); }} />}
     </>
   );
 }
@@ -362,16 +622,14 @@ function NewsEditor({ item, onClose, onSaved }) {
     } catch (x) { setErr(x.message); }
   };
   return (
-    <Modal onClose={onClose} wide>
-      <form onSubmit={save}>
-        <h2 style={{ marginBottom: 20 }}>{item.id ? 'Edit post' : 'New post'}</h2>
-        <Field label="Title"><input className="input" required maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>
-        <Field label="Text (plain text, links become clickable)"><textarea className="textarea" style={{ minHeight: 180 }} maxLength={20000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></Field>
-        <label className="check-row"><input type="checkbox" className="chk" checked={f.pinned} onChange={(e) => setF({ ...f, pinned: e.target.checked })} /> Pin to the top</label>
-        <div className="error">{err}</div>
-        <div className="modal-foot"><span className="spacer" /><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary">{item.id ? 'Save' : 'Post'}</button></div>
-      </form>
-    </Modal>
+    <form onSubmit={save} className="news-editor">
+      <p className="small"><a href="#/admin/news" onClick={(e) => { e.preventDefault(); onClose(); }}>← Back to news</a></p>
+      <input className="news-title-input" required maxLength={200} placeholder="Title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+      <RichDoc editable content={item.body || ''} onChange={(body) => setF((x) => ({ ...x, body }))} placeholder='Write the post. Markdown works: "# " heading, "- " list, **bold**. Paste or drop images.' />
+      <label className="check-row" style={{ marginTop: 16 }}><input type="checkbox" className="chk" checked={f.pinned} onChange={(e) => setF({ ...f, pinned: e.target.checked })} /> Pin to the top</label>
+      <div className="error">{err}</div>
+      <div className="modal-foot"><span className="spacer" /><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary">{item.id ? 'Save' : 'Post'}</button></div>
+    </form>
   );
 }
 

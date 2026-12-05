@@ -9,7 +9,7 @@ import { parse, httpError, idParam } from './validate.js';
 import { LIMITS, checkCount } from './limits.js';
 import { hashPassword, envAdmins } from './auth.js';
 import { mailEnabled, sendMail, appUrl } from './mail.js';
-import { removeUserImages } from './images.js';
+import { removeUserImages, deleteImage } from './images.js';
 import { trashList, trashNote, trashProject, hardDeleteNote, hardDeleteProject, emptyTrash } from './trash.js';
 
 /* Admin area. Every route here sits behind requireAdmin (see index.js), which checks is_admin in the
@@ -64,6 +64,7 @@ router.get('/overview', (req, res) => {
     signupEnv: process.env.ALLOW_SIGNUP !== 'false',
     mail: mailEnabled(),
     envAdmins: envAdmins(),
+    adminList: db.prepare('SELECT id, email FROM users WHERE is_admin=1 ORDER BY id').all().map((a) => ({ ...a, env: envAdmins().includes(a.email) })),
     recent: db.prepare('SELECT id, email, created_at FROM users ORDER BY id DESC LIMIT 8').all(),
   });
 });
@@ -91,7 +92,12 @@ router.get('/users', (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 100);
   const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
   const asId = /^\d+$/.test(q) ? Number(q) : -1;
-  const rows = db.prepare(`${USER_LIST} WHERE u.email LIKE ? ESCAPE '\\' OR u.id=? ORDER BY u.id LIMIT 500`).all(like, asId);
+  const f = String(req.query.filter || '');
+  const week = new Date(Date.now() - 7 * 86400000).toISOString();
+  const extra = f === 'admins' ? ' AND u.is_admin=1' : f === 'disabled' ? ' AND u.disabled=1'
+    : f === 'active' ? ' AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id AND s.last_seen > @week)'
+    : f === 'new' ? ' AND u.created_at > @week' : '';
+  const rows = db.prepare(`${USER_LIST} WHERE (u.email LIKE @like ESCAPE '\\' OR u.id=@id)${extra} ORDER BY u.id LIMIT 500`).all({ like, id: asId, week });
   const env = envAdmins();
   res.json(rows.map((r) => ({ ...r, env_admin: env.includes(r.email) })));
 });
@@ -148,8 +154,9 @@ router.get('/users/:id/projects/:pid', (req, res, next) => {
     if (!p) throw httpError(404, 'Project not found');
     res.json({
       project: p,
-      issues: db.prepare('SELECT id, number, type, title, description, status, priority, due_date, created_at FROM issues WHERE project_id=? ORDER BY status, position').all(p.id),
-      ideas: db.prepare('SELECT id, title, description, status, urgency, created_at FROM ideas WHERE project_id=? ORDER BY status, position').all(p.id),
+      issues: db.prepare('SELECT * FROM issues WHERE project_id=? ORDER BY position, id').all(p.id),
+      ideas: db.prepare('SELECT * FROM ideas WHERE project_id=? ORDER BY position, id').all(p.id),
+      notes: db.prepare('SELECT id, title FROM notes WHERE project_id=? AND deleted_at IS NULL ORDER BY updated_at DESC').all(p.id),
     });
   } catch (e) { next(e); }
 });
@@ -209,7 +216,7 @@ router.post('/users/:id/reset-link', (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-const ACTIONS = ['signout', 'reset-prefs', 'rotate-feeds', 'clear-notes', 'clear-projects', 'clear-calendar', 'empty-trash'];
+const ACTIONS = ['signout', 'reset-prefs', 'rotate-feeds', 'clear-notes', 'clear-projects', 'clear-calendar', 'empty-trash', 'delete-images'];
 router.post('/users/:id/action', (req, res, next) => {
   try {
     const u = getUser(req.params.id);
@@ -227,6 +234,7 @@ router.post('/users/:id/action', (req, res, next) => {
       if (action === 'clear-projects') for (const p of db.prepare('SELECT id FROM projects WHERE user_id=? AND deleted_at IS NULL').all(id)) trashProject(id, p.id);
       if (action === 'clear-calendar') db.prepare('DELETE FROM events WHERE user_id=?').run(id);
       if (action === 'empty-trash') emptyTrash(id);
+      if (action === 'delete-images') for (const im of db.prepare('SELECT uuid FROM images WHERE user_id=?').all(id)) deleteImage(im.uuid);
     })();
     log(req, action, u);
     res.json({ ok: true });
@@ -250,6 +258,28 @@ router.post('/users/:id/:kind(notes|projects)/:itemId/:op(trash|restore|purge)',
   } catch (e) { next(e); }
 });
 
+router.post('/users/:id/events/:eid/delete', (req, res, next) => {
+  try {
+    const u = getUser(req.params.id);
+    const e = db.prepare('SELECT id, title FROM events WHERE id=? AND user_id=?').get(idParam(req.params.eid), u.id);
+    if (!e) throw httpError(404, 'Not found');
+    db.prepare('DELETE FROM events WHERE id=?').run(e.id);
+    log(req, 'delete calendar entry', u, e.title);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+router.post('/users/:id/images/:uuid/delete', (req, res, next) => {
+  try {
+    const u = getUser(req.params.id);
+    if (!UUID.test(req.params.uuid)) throw httpError(404, 'Not found');
+    if (!db.prepare('SELECT 1 FROM images WHERE uuid=? AND user_id=?').get(req.params.uuid, u.id)) throw httpError(404, 'Not found');
+    deleteImage(req.params.uuid);
+    log(req, 'delete image', u, req.params.uuid);
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
 router.delete('/users/:id', (req, res, next) => {
   try {
     const u = getUser(req.params.id);
@@ -262,8 +292,57 @@ router.delete('/users/:id', (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* ---------- browse everything (across all accounts) ---------- */
+const BROWSE = {
+  notes: { sql: `SELECT n.id, n.title, n.user_id, u.email, n.updated_at, n.deleted_at, LENGTH(n.content) AS size, p.name AS project
+      FROM notes n JOIN users u ON u.id=n.user_id LEFT JOIN projects p ON p.id=n.project_id
+      WHERE (n.title LIKE @like ESCAPE '\\' OR u.email LIKE @like ESCAPE '\\') ORDER BY n.updated_at DESC`,
+    count: 'SELECT COUNT(*) n FROM notes' },
+  projects: { sql: `SELECT p.id, p.name, p.color, p.user_id, u.email, p.created_at, p.deleted_at,
+        (SELECT COUNT(*) FROM issues i WHERE i.project_id=p.id) AS issues, (SELECT COUNT(*) FROM ideas d WHERE d.project_id=p.id) AS ideas
+      FROM projects p JOIN users u ON u.id=p.user_id
+      WHERE (p.name LIKE @like ESCAPE '\\' OR u.email LIKE @like ESCAPE '\\') ORDER BY p.created_at DESC`,
+    count: 'SELECT COUNT(*) n FROM projects' },
+  events: { sql: `SELECT e.id, e.title, e.notes, e.start_date, e.start_time, e.end_time, e.rec_freq, e.rec_interval, e.rec_days, e.rec_until, e.someday, e.starred, e.hl, e.user_id, u.email, c.name AS calendar
+      FROM events e JOIN users u ON u.id=e.user_id LEFT JOIN calendars c ON c.id=e.calendar_id
+      WHERE (e.title LIKE @like ESCAPE '\\' OR u.email LIKE @like ESCAPE '\\') ORDER BY e.start_date DESC, e.id DESC`,
+    count: 'SELECT COUNT(*) n FROM events' },
+  images: { sql: `SELECT i.uuid, i.mime, i.size, i.created_at, i.orphaned_at, i.user_id, u.email
+      FROM images i JOIN users u ON u.id=i.user_id WHERE (u.email LIKE @like ESCAPE '\\') ORDER BY i.id DESC`,
+    count: 'SELECT COUNT(*) n FROM images' },
+};
+router.get('/browse/:kind(notes|projects|events|images)', (req, res) => {
+  const b = BROWSE[req.params.kind];
+  const q = String(req.query.q || '').slice(0, 100);
+  const offset = Math.max(0, Math.min(1e6, Number(req.query.offset) || 0));
+  const rows = db.prepare(`${b.sql} LIMIT 100 OFFSET @offset`).all({ like: `%${q.replace(/[%_\\]/g, '\\$&')}%`, offset });
+  res.json({ rows, total: db.prepare(b.count).get().n, offset });
+});
+
+/* ---------- database explorer (read-only; secrets are never sent) ---------- */
+const HIDDEN = {
+  users: ['pw_hash', 'ics_token'], sessions: ['id_hash'], calendars: ['ics_token'], password_resets: ['token_hash'],
+  email_changes: ['code_hash'], images: ['data'],
+};
+const tableNames = () => db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
+router.get('/db', (_req, res) => {
+  res.json(tableNames().map((t) => ({ name: t, rows: db.prepare(`SELECT COUNT(*) n FROM "${t}"`).get().n, hidden: HIDDEN[t] || [] })));
+});
+router.get('/db/:table', (req, res, next) => {
+  try {
+    const t = String(req.params.table);
+    if (!tableNames().includes(t)) throw httpError(404, 'Unknown table'); // only real table names ever reach the SQL
+    const cols = db.prepare(`PRAGMA table_info("${t}")`).all().map((c) => c.name).filter((c) => !(HIDDEN[t] || []).includes(c));
+    const offset = Math.max(0, Math.min(1e7, Number(req.query.offset) || 0));
+    const order = cols.includes('id') ? 'ORDER BY id DESC' : '';
+    const rows = db.prepare(`SELECT ${cols.map((c) => `"${c}"`).join(',')} FROM "${t}" ${order} LIMIT 100 OFFSET ?`).all(offset)
+      .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : Buffer.isBuffer(v) ? `(${v.length} bytes)` : v])));
+    res.json({ columns: cols, hidden: HIDDEN[t] || [], rows, total: db.prepare(`SELECT COUNT(*) n FROM "${t}"`).get().n, offset });
+  } catch (e) { next(e); }
+});
+
 /* ---------- news ---------- */
-const newsBase = z.object({ title: z.string().trim().min(1, 'Title is required').max(200), body: z.string().max(20000), pinned: z.boolean() });
+const newsBase = z.object({ title: z.string().trim().min(1, 'Title is required').max(200), body: z.string().max(200000), pinned: z.boolean() });
 router.get('/news', (_req, res) => {
   res.json(db.prepare('SELECT n.*, u.email AS author FROM news n LEFT JOIN users u ON u.id=n.author_id ORDER BY n.pinned DESC, n.created_at DESC').all());
 });

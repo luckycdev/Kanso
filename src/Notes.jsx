@@ -20,9 +20,12 @@ import { go, setPageName } from './util.js';
 import { exportNote } from './exportNote.js';
 
 const fmtDate = (iso) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-const snippet = (c) => c.replace(/!\[[^\]]*\]\([^)]*\)/g, '[image]').replace(/\{\/?[ch](?::#[0-9a-fA-F]{6})?\}/g, '').replace(/[#>*_`\[\]\\-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+const snippet = (c) => c.replace(/!\[[^\]]*\]\([^)]*\)/g, '[image]').replace(/\{\/?[ch](?::#[0-9a-fA-F]{6})?\}/g, '').replace(/[#>*_`\[\]\\+-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60);
 // The markdown serializer escapes brackets; keep [[wiki links]] readable in the stored text.
-const tightTasks = (md) => md.replace(/(^[ \t]*- \[[ x]\] [^\n]*)\n\n(?=[ \t]*- \[[ x]\] )/gm, '$1\n');
+// Checklist items are stored with "+" so a checklist right after a "-" list stays its own list
+// (with the same marker, markdown merges them and the checklist came back with an empty box on top).
+const plusTasks = (md) => (md || '').replace(/^([ \t]*)[-*+] \[([ xX])\] /gm, '$1+ [$2] ');
+const tightTasks = (md) => plusTasks(md).replace(/(^[ \t]*\+ \[[ xX]\] [^\n]*)\n\n(?=[ \t]*\+ \[[ xX]\] )/gm, '$1\n');
 const unescapeWiki = (md) => tightTasks(md).replace(/\\\[\\\[([\s\S]*?)\\\]\\\]/g, (_m, inner) => `[[${inner.replace(/\\([_*~`\\])/g, '$1')}]]`);
 
 /* Lists. "* " makes dots (disc, circle, square, repeating), "- " makes hyphens at every level,
@@ -419,7 +422,7 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
         open: (t) => openRef.current(t),
       }),
     ],
-    content: note.content,
+    content: plusTasks(note.content),
     editorProps: {
       attributes: { class: 'prose', spellcheck: 'true' },
       handlePaste: (_v, ev) => {
@@ -648,6 +651,90 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
           {backlinks.map((b) => <a key={b.id} onClick={() => go(`/notes/${b.id}`)}>{b.title}</a>)}
         </div>
       )}
+    </div>
+  );
+}
+
+/* A note-style document outside of Notes: used for site news (edited on the Admin page) and for showing
+   notes read-only on the Admin page. Same formatting and the same safety rules as notes (no raw HTML,
+   only http(s)/mailto links, only images uploaded to this site). */
+export function RichDoc({ content, editable = false, onChange, placeholder = 'Write something. Try "# " for a heading or "- " for a list.' }) {
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [href, setHref] = useState('');
+  const fileRef = useRef(null);
+  const editor = useEditor({
+    editable,
+    extensions: [
+      StarterKit.configure({ heading: { levels: [1, 2, 3] }, bulletList: false, orderedList: false }),
+      Bullets, Ordered, ListInherit, TextColor, Highlight, Underline, StrikeKeys,
+      SafeLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } }),
+      TaskList, TaskItem.configure({ nested: true }),
+      SafeImage.configure({ allowBase64: false, inline: true }),
+      Placeholder.configure({ placeholder }),
+      Markdown.configure({ html: false, tightLists: true, bulletListMarker: '-', linkify: false, transformPastedText: true }),
+    ],
+    content: plusTasks(content),
+    editorProps: {
+      attributes: { class: 'prose' + (editable ? '' : ' readonly') },
+      handlePaste: (_v, ev) => {
+        const files = [...(ev.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+        if (!files.length || !editable) return false;
+        ev.preventDefault(); files.forEach((f) => addImage(f)); return true;
+      },
+      handleDrop: (_v, ev) => {
+        const files = [...(ev.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
+        if (!files.length || !editable) return false;
+        ev.preventDefault(); files.forEach((f) => addImage(f)); return true;
+      },
+    },
+    onUpdate: ({ editor: e }) => onChange && onChange(tightTasks(e.storage.markdown.getMarkdown())),
+  });
+  // read-only views follow the content they are given
+  useEffect(() => { if (editor && !editable && content !== undefined) editor.commands.setContent(plusTasks(content), false); }, [editor, editable, content]);
+  async function addImage(file) {
+    try { const url = await uploadImage(file); editor?.chain().focus().setImage({ src: url, align: 'left' }).run(); } catch (e) { toast(e.message); }
+  }
+  if (!editor) return null;
+  if (!editable) return <EditorContent editor={editor} className="richdoc" />;
+  const T = ({ t, on, run, children }) => <button type="button" title={t} className={on ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={run}>{children}</button>;
+  const c = () => editor.chain().focus();
+  const applyLink = () => {
+    let u = href.trim();
+    if (u && !/^(https?:|mailto:)/i.test(u)) u = /@/.test(u) && !/\//.test(u) ? 'mailto:' + u : 'https://' + u;
+    if (!u) c().extendMarkRange('link').unsetLink().run();
+    else if (editor.state.selection.empty && !editor.isActive('link')) c().insertContent({ type: 'text', text: u.replace(/^mailto:/i, ''), marks: [{ type: 'link', attrs: { href: u } }] }).run();
+    else c().extendMarkRange('link').setLink({ href: u }).run();
+    setLinkOpen(false); setHref('');
+  };
+  return (
+    <div className="richdoc editing">
+      <div className="rd-bar">
+        <T t="Heading 1" on={editor.isActive('heading', { level: 1 })} run={() => c().toggleHeading({ level: 1 }).run()}>H1</T>
+        <T t="Heading 2" on={editor.isActive('heading', { level: 2 })} run={() => c().toggleHeading({ level: 2 }).run()}>H2</T>
+        <span className="rd-sep" />
+        <T t="Bold (Ctrl+B)" on={editor.isActive('bold')} run={() => c().toggleBold().run()}><b>B</b></T>
+        <T t="Italic (Ctrl+I)" on={editor.isActive('italic')} run={() => c().toggleItalic().run()}><i>I</i></T>
+        <T t="Underline (Ctrl+U)" on={editor.isActive('underline')} run={() => c().toggleUnderline().run()}><u>U</u></T>
+        <T t="Strikethrough (Ctrl+Shift+X)" on={editor.isActive('strike')} run={() => c().toggleStrike().run()}><s>S</s></T>
+        <span className="rd-sep" />
+        <T t="Bullet list" on={editor.isActive('bulletList')} run={() => c().toggleBulletList().run()}>• List</T>
+        <T t="Numbered list" on={editor.isActive('orderedList')} run={() => c().toggleOrderedList().run()}>1. List</T>
+        <T t="Checklist" on={editor.isActive('taskList')} run={() => c().toggleTaskList().run()}>☑</T>
+        <T t="Quote" on={editor.isActive('blockquote')} run={() => c().toggleBlockquote().run()}>❝</T>
+        <T t="Divider" run={() => c().setHorizontalRule().run()}>―</T>
+        <span className="rd-sep" />
+        <T t="Link" on={editor.isActive('link') || linkOpen} run={() => { setHref(editor.getAttributes('link').href || ''); setLinkOpen((v) => !v); }}><LinkIcon /></T>
+        <T t="Image" run={() => fileRef.current?.click()}>Image</T>
+        <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) addImage(f); }} />
+      </div>
+      {linkOpen && (
+        <div className="rd-link">
+          <input className="input" autoFocus placeholder="Link address" value={href} onChange={(e) => setHref(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyLink(); } if (e.key === 'Escape') setLinkOpen(false); }} />
+          <button type="button" className="btn sm" onClick={applyLink}>{href ? 'Apply' : 'Remove link'}</button>
+        </div>
+      )}
+      <EditorContent editor={editor} />
     </div>
   );
 }
