@@ -186,3 +186,54 @@ export function applyFont(f) {
   if (f === 'default') delete document.documentElement.dataset.font; else document.documentElement.dataset.font = f;
 }
 export const getFont = () => { try { return localStorage.getItem('kanso-font') || 'default'; } catch { return 'default'; } };
+
+/* ----- accent color (saved to the account and cached in this browser) ----- */
+export const ACCENT_DEFAULT = '#d9573f';
+const lum = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const mixWhite = (hex, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * k + 255 * (1 - k)).toString(16).padStart(2, '0')).join('');
+export function applyAccent(c) {
+  const root = document.documentElement;
+  const ok = typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) && c.toLowerCase() !== ACCENT_DEFAULT;
+  try { if (ok) localStorage.setItem('kanso-accent', c.toLowerCase()); else localStorage.removeItem('kanso-accent'); } catch { /* ignore */ }
+  if (!ok) { root.removeAttribute('data-accent'); ['--user-accent', '--user-accent-d', '--user-fg', '--user-fg-d'].forEach((v) => root.style.removeProperty(v)); return; }
+  const l = c.toLowerCase(), d = mixWhite(l, 0.82);
+  root.dataset.accent = '1';
+  root.style.setProperty('--user-accent', l); root.style.setProperty('--user-accent-d', d);
+  root.style.setProperty('--user-fg', lum(l) > 0.45 ? '#1a1210' : '#ffffff'); root.style.setProperty('--user-fg-d', lum(d) > 0.45 ? '#1a1210' : '#ffffff');
+}
+export const getAccent = () => { try { return localStorage.getItem('kanso-accent') || ''; } catch { return ''; } };
+
+/* ----- look-and-feel preferences: kept in this browser for an instant first paint, and in the account so they follow you to other devices ----- */
+export function applyTheme(t) {
+  try { localStorage.setItem('kanso-theme', t); } catch { /* ignore */ }
+  const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+}
+export const getTheme = () => { try { return localStorage.getItem('kanso-theme') || 'system'; } catch { return 'system'; } };
+export const getClock = () => { try { return localStorage.getItem('kanso-clock') || 'auto'; } catch { return 'auto'; } };
+export const setClock = (v) => { try { localStorage.setItem('kanso-clock', v); } catch { /* ignore */ } };
+
+let pending = {}, timer = null;
+export function savePref(part) {
+  pending = { ...pending, ...part };
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    const body = pending; pending = {};
+    import('./api.js').then(({ api }) => api.patch('/api/auth/prefs', body)).catch(() => { /* offline: it is still saved in this browser */ });
+  }, 500);
+}
+
+const PREF_DEFAULTS = { theme: 'system', font: 'default', accent: '', clock: 'auto' };
+export function adoptPrefs(server) {
+  const s = server && typeof server === 'object' ? server : {};
+  const local = { theme: getTheme(), font: getFont(), accent: getAccent(), clock: getClock() };
+  const push = {};
+  for (const k of Object.keys(PREF_DEFAULTS)) {
+    if (k in s) {
+      if (s[k] === local[k]) continue;
+      if (k === 'theme') applyTheme(s[k]); else if (k === 'font') applyFont(s[k]); else if (k === 'accent') applyAccent(s[k]); else setClock(s[k]);
+    } else if (local[k] !== PREF_DEFAULTS[k]) push[k] = local[k]; // first time on this account: keep what this browser already had
+  }
+  if (Object.keys(push).length) savePref(push);
+  window.dispatchEvent(new Event('kanso-prefs'));
+}

@@ -494,3 +494,6 @@ html { scrollbar-gutter: stable; }
 .seg { border: 1px solid var(--line2); border-radius: 999px; padding: 2px; }
 
 .linktip { position: fixed; z-index: 70; max-width: 270px; padding: 4px 10px; border-radius: 8px; font-size: 12.5px; background: var(--fg); color: var(--bg); box-shadow: var(--shadow); pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: fade .12s; }
+
+:root[data-accent] { --accent: var(--user-accent); --accent-fg: var(--user-fg); }
+:root[data-accent][data-theme="dark"] { --accent: var(--user-accent-d); --accent-fg: var(--user-fg-d); }

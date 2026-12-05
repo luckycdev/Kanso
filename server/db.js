@@ -180,6 +180,8 @@ fs.mkdirSync(imageDir, { recursive: true, mode: 0o700 });
   if (!cols.has('uuid')) db.exec('ALTER TABLE images ADD COLUMN uuid TEXT');
   if (!cols.has('size')) db.exec('ALTER TABLE images ADD COLUMN size INTEGER NOT NULL DEFAULT 0');
   if (!cols.has('orphaned_at')) db.exec('ALTER TABLE images ADD COLUMN orphaned_at TEXT');
+  const ucols = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!ucols.has('prefs')) db.exec("ALTER TABLE users ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}'");
   const pcols = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
   if (!pcols.has('icon')) db.exec('ALTER TABLE projects ADD COLUMN icon TEXT');
   // Move images saved by earlier versions (integer ids, stored in the database) onto disk with a UUID.

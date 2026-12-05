@@ -63,12 +63,12 @@ export function attachUser(req, _res, next) {
   if (typeof token === 'string' && token.length > 20 && token.length < 100) {
     const row = db
       .prepare(
-        `SELECT s.id_hash, s.last_seen, u.id, u.email, u.tz FROM sessions s JOIN users u ON u.id=s.user_id
+        `SELECT s.id_hash, s.last_seen, u.id, u.email, u.tz, u.prefs FROM sessions s JOIN users u ON u.id=s.user_id
          WHERE s.id_hash=? AND s.expires_at > ?`
       )
       .get(sha(token), now());
     if (row) {
-      req.user = { id: row.id, email: row.email, tz: row.tz };
+      req.user = { id: row.id, email: row.email, tz: row.tz, prefs: parsePrefs(row.prefs) };
       req.sessionHash = row.id_hash;
       if (Date.now() - Date.parse(row.last_seen) > 3600 * 1000) {
         db.prepare('UPDATE sessions SET last_seen=?, expires_at=? WHERE id_hash=?').run(
@@ -90,10 +90,12 @@ const tzSchema = z.string().max(64).refine((tz) => {
   try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch { return false; }
 }, 'Unknown timezone');
 
+function parsePrefs(raw) { try { const o = JSON.parse(raw || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } }
+
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, skipSuccessfulRequests: true, message: { error: 'Too many attempts. Try again later.' } });
 const signupLimiter = rateLimit({ windowMs: 3600 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many sign-ups from this address.' } });
 
-const publicUser = (u) => ({ id: u.id, email: u.email, tz: u.tz });
+const publicUser = (u) => ({ id: u.id, email: u.email, tz: u.tz, prefs: typeof u.prefs === 'string' ? parsePrefs(u.prefs) : (u.prefs || {}) });
 export const router = express.Router();
 
 router.get('/me', (req, res) => {
@@ -234,6 +236,23 @@ router.post('/email/confirm', requireAuth, emailCodeLimiter, (req, res, next) =>
     catch { throw httpError(400, 'That code is wrong or has expired'); }
     db.prepare('DELETE FROM email_changes WHERE user_id=?').run(req.user.id);
     res.json({ user: { ...req.user, email: row.new_email } });
+  } catch (e) { next(e); }
+});
+
+// Look-and-feel choices (theme, font, accent, clock) follow the account across devices.
+const prefsSchema = z.object({
+  theme: z.enum(['system', 'light', 'dark']),
+  font: z.enum(['default', 'inter', 'nunito', 'dmsans', 'lora', 'mono', 'arial', 'comic']),
+  accent: z.union([z.literal(''), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).transform((v) => v.toLowerCase()),
+  clock: z.enum(['auto', '12', '24']),
+}).partial().strict();
+
+router.patch('/prefs', requireAuth, (req, res, next) => {
+  try {
+    const b = parse(prefsSchema, req.body);
+    const prefs = { ...(req.user.prefs || {}), ...b };
+    db.prepare('UPDATE users SET prefs=? WHERE id=?').run(JSON.stringify(prefs), req.user.id);
+    res.json({ prefs });
   } catch (e) { next(e); }
 });
 

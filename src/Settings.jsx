@@ -1,14 +1,15 @@
 import { useMemo, useState } from 'react';
 import { api } from './api.js';
-import { ConfirmButton, Field, Select, toast } from './ui.jsx';
+import { ColorPick, ConfirmButton, Field, Select, toast } from './ui.jsx';
 import { FeedBox } from './Calendar.jsx';
-import { FONTS, applyFont, getFont } from './util.js';
+import { ACCENT_DEFAULT, FONTS, applyAccent, applyFont, getAccent, getClock, getFont, savePref, setClock as storeClock } from './util.js';
 
 export default function SettingsPage({ user, onUser, theme, onTheme, onLogout, mail }) {
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return ['UTC']; } }, []);
   const [tz, setTz] = useState(user.tz);
   const [font, setFont] = useState(getFont());
-  const [clock, setClock] = useState(() => { try { return localStorage.getItem('kanso-clock') || 'auto'; } catch { return 'auto'; } });
+  const [accent, setAccent] = useState(getAccent());
+  const [clock, setClock] = useState(getClock());
   const [pw, setPw] = useState({ current: '', next: '' });
   const [pwErr, setPwErr] = useState('');
   const [delPw, setDelPw] = useState('');
@@ -48,12 +49,18 @@ export default function SettingsPage({ user, onUser, theme, onTheme, onLogout, m
         <div className="seg" style={{ marginTop: 16 }}>
           {['system', 'light', 'dark'].map((t) => <button key={t} className={theme === t ? 'on' : ''} onClick={() => onTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
         </div>
+        <div style={{ marginTop: 22 }}>
+          <Field label="Accent color">
+            <ColorPick colors={[ACCENT_DEFAULT, '#d98a2b', '#6aa84f', '#4fa095', '#5b9bd1', '#7b8cde', '#9a7bc4', '#d1608f']} value={accent || ACCENT_DEFAULT}
+              onChange={(c) => { const v = c === ACCENT_DEFAULT ? '' : c; setAccent(v); applyAccent(v); savePref({ accent: v }); }} />
+          </Field>
+        </div>
         <div className="row" style={{ marginTop: 22 }}>
           <Field label="Font">
-            <Select value={font} onChange={(v) => { setFont(v); applyFont(v); }} options={FONTS} />
+            <Select value={font} onChange={(v) => { setFont(v); applyFont(v); savePref({ font: v }); }} options={FONTS} />
           </Field>
           <Field label="Clock">
-            <Select value={clock} onChange={(v) => { setClock(v); try { localStorage.setItem('kanso-clock', v); } catch { /* ignore */ } }} options={[{ id: 'auto', label: 'Browser default' }, { id: '12', label: '12-hour (3:30 PM)' }, { id: '24', label: '24-hour (15:30)' }]} />
+            <Select value={clock} onChange={(v) => { setClock(v); storeClock(v); savePref({ clock: v }); }} options={[{ id: 'auto', label: 'Browser default' }, { id: '12', label: '12-hour (3:30 PM)' }, { id: '24', label: '24-hour (15:30)' }]} />
           </Field>
         </div>
       </div>
@@ -82,7 +89,7 @@ export default function SettingsPage({ user, onUser, theme, onTheme, onLogout, m
         )}
         <Field label="Timezone (used for calendar sync)">
           <div style={{ display: 'flex', gap: 12 }}>
-            <Select search style={{ flex: 1 }} value={tz} onChange={setTz} options={zones.map((z) => ({ id: z, label: z }))} aria-label="Timezone" />
+            <Select search style={{ flex: 1 }} value={tz} onChange={setTz} options={(zones.includes(tz) ? zones : [tz, ...zones]).map((z) => ({ id: z, label: z }))} aria-label="Timezone" />
             <button className="btn sm" onClick={saveTz} disabled={tz === user.tz}>Save</button>
           </div>
         </Field>
