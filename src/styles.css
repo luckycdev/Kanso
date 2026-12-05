@@ -683,3 +683,5 @@ img.proj-badge { object-fit: cover; background: none; }
 .note-item[data-drop=after] { box-shadow: 0 2px 0 var(--accent); }
 .proj[data-drop=before] { box-shadow: -4px 0 0 var(--accent); }
 .proj[data-drop=after] { box-shadow: 4px 0 0 var(--accent); }
+.tw-line.drag-ghost { background: var(--bg); border-bottom-color: transparent; }
+.tw-line.drag-ghost .tw-check { opacity: 0; }
