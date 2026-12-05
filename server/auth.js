@@ -241,10 +241,11 @@ router.post('/email/confirm', requireAuth, emailCodeLimiter, (req, res, next) =>
 
 // Look-and-feel choices (theme, font, accent, clock) follow the account across devices.
 const prefsSchema = z.object({
-  theme: z.enum(['system', 'light', 'dark']),
+  theme: z.enum(['system', 'light', 'dark', 'amoled']),
   font: z.enum(['default', 'inter', 'nunito', 'dmsans', 'lora', 'mono', 'arial', 'comic']),
   accent: z.union([z.literal(''), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).transform((v) => v.toLowerCase()),
   clock: z.enum(['auto', '12', '24']),
+  amoled: z.boolean(),
 }).partial().strict();
 
 router.patch('/prefs', requireAuth, (req, res, next) => {

@@ -497,3 +497,11 @@ html { scrollbar-gutter: stable; }
 
 :root[data-accent] { --accent: var(--user-accent); --accent-fg: var(--user-fg); }
 :root[data-accent][data-theme="dark"] { --accent: var(--user-accent-d); --accent-fg: var(--user-fg-d); }
+
+/* AMOLED: pure black and white, dark grey for containers. Layered on top of dark, so the dark accent shade is used. */
+[data-theme="dark"][data-amoled] {
+  --bg: #000; --card: #121212; --fg: #fff; --muted: #9a9a9a; --soft: #d4d4d4;
+  --line: #262626; --line2: #383838; --hover: #1c1c1c;
+  --field: #161616; --field-in: #1c1c1c; --col: #0c0c0c; --rule: #2e2e2e; --shadow: 0 18px 50px rgba(0, 0, 0, .8);
+}
+[data-theme="dark"][data-amoled]:not([data-accent]) { --accent: #ee8068; }

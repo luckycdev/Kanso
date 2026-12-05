@@ -206,9 +206,13 @@ export const getAccent = () => { try { return localStorage.getItem('kanso-accent
 /* ----- look-and-feel preferences: kept in this browser for an instant first paint, and in the account so they follow you to other devices ----- */
 export function applyTheme(t) {
   try { localStorage.setItem('kanso-theme', t); } catch { /* ignore */ }
-  const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const dark = t === 'dark' || t === 'amoled' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  if (t === 'amoled') document.documentElement.dataset.amoled = '1'; else delete document.documentElement.dataset.amoled;
 }
+// AMOLED is a hidden theme: clicking Dark 10 times unlocks it.
+export const getAmoledUnlocked = () => { try { return localStorage.getItem('kanso-amoled') === '1' || getTheme() === 'amoled'; } catch { return false; } };
+export const setAmoledUnlocked = (v) => { try { if (v) localStorage.setItem('kanso-amoled', '1'); else localStorage.removeItem('kanso-amoled'); } catch { /* ignore */ } };
 export const getTheme = () => { try { return localStorage.getItem('kanso-theme') || 'system'; } catch { return 'system'; } };
 export const getClock = () => { try { return localStorage.getItem('kanso-clock') || 'auto'; } catch { return 'auto'; } };
 export const setClock = (v) => { try { localStorage.setItem('kanso-clock', v); } catch { /* ignore */ } };
@@ -223,15 +227,15 @@ export function savePref(part) {
   }, 500);
 }
 
-const PREF_DEFAULTS = { theme: 'system', font: 'default', accent: '', clock: 'auto' };
+const PREF_DEFAULTS = { theme: 'system', font: 'default', accent: '', clock: 'auto', amoled: false };
 export function adoptPrefs(server) {
   const s = server && typeof server === 'object' ? server : {};
-  const local = { theme: getTheme(), font: getFont(), accent: getAccent(), clock: getClock() };
+  const local = { theme: getTheme(), font: getFont(), accent: getAccent(), clock: getClock(), amoled: getAmoledUnlocked() };
   const push = {};
   for (const k of Object.keys(PREF_DEFAULTS)) {
     if (k in s) {
       if (s[k] === local[k]) continue;
-      if (k === 'theme') applyTheme(s[k]); else if (k === 'font') applyFont(s[k]); else if (k === 'accent') applyAccent(s[k]); else setClock(s[k]);
+      if (k === 'theme') applyTheme(s[k]); else if (k === 'font') applyFont(s[k]); else if (k === 'accent') applyAccent(s[k]); else if (k === 'amoled') setAmoledUnlocked(s[k]); else setClock(s[k]);
     } else if (local[k] !== PREF_DEFAULTS[k]) push[k] = local[k]; // first time on this account: keep what this browser already had
   }
   if (Object.keys(push).length) savePref(push);

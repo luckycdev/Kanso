@@ -1,14 +1,24 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { ColorPick, ConfirmButton, Field, Select, toast } from './ui.jsx';
 import { FeedBox } from './Calendar.jsx';
-import { ACCENT_DEFAULT, FONTS, applyAccent, applyFont, getAccent, getClock, getFont, savePref, setClock as storeClock } from './util.js';
+import { ACCENT_DEFAULT, FONTS, applyAccent, applyFont, getAccent, getClock, getFont, savePref, setClock as storeClock, getAmoledUnlocked, setAmoledUnlocked } from './util.js';
 
 export default function SettingsPage({ user, onUser, theme, onTheme, onLogout, mail }) {
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone'); } catch { return ['UTC']; } }, []);
   const [tz, setTz] = useState(user.tz);
   const [font, setFont] = useState(getFont());
   const [accent, setAccent] = useState(getAccent());
+  const [amoled, setAmoled] = useState(getAmoledUnlocked());
+  const darkClicks = useRef({ n: 0, t: 0 });
+  const clickTheme = (t) => {
+    onTheme(t);
+    if (t !== 'dark' || amoled) return;
+    const c = darkClicks.current, now = Date.now();
+    c.n = now - c.t < 1500 ? c.n + 1 : 1; c.t = now;
+    if (c.n >= 7 && c.n < 10) toast(`${10 - c.n} more…`);
+    if (c.n >= 10) { setAmoled(true); setAmoledUnlocked(true); savePref({ amoled: true }); onTheme('amoled'); toast('AMOLED theme unlocked'); }
+  };
   const [clock, setClock] = useState(getClock());
   const [pw, setPw] = useState({ current: '', next: '' });
   const [pwErr, setPwErr] = useState('');
@@ -47,7 +57,7 @@ export default function SettingsPage({ user, onUser, theme, onTheme, onLogout, m
       <div className="section card">
         <h2>Appearance</h2>
         <div className="seg" style={{ marginTop: 16 }}>
-          {['system', 'light', 'dark'].map((t) => <button key={t} className={theme === t ? 'on' : ''} onClick={() => onTheme(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}
+          {['system', 'light', 'dark', ...(amoled ? ['amoled'] : [])].map((t) => <button key={t} className={theme === t ? 'on' : ''} onClick={() => clickTheme(t)}>{t === 'amoled' ? 'AMOLED' : t[0].toUpperCase() + t.slice(1)}</button>)}
         </div>
         <div style={{ marginTop: 22 }}>
           <Field label="Accent color">
