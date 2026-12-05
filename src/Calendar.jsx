@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Modal, Field, Select, ConfirmButton, TimeField, copyText, toast } from './ui.jsx';
+import { Modal, Field, Select, ConfirmButton, TimeField, ColorPick, copyText, toast } from './ui.jsx';
 import { openMenu } from './ContextMenu.jsx';
 import {
   addDays, addMonths, dow, outlookCalendarUrl, eventIcs, fmtDayHead, fmtMonth, fmtTime, fmtWeekdayShort, go, googleCalendarUrl, describeRecurrence,
@@ -83,6 +83,10 @@ export default function CalendarPage({ user }) {
     setData((d) => ({ ...d, events: d.events.map((x) => (x.id === e.id ? { ...x, starred: v } : x)) })); setSomeday((l) => l.map((x) => (x.id === e.id ? { ...x, starred: v } : x)));
     try { await api.patch(`/api/events/${e.id}`, { starred: v }); } catch (err) { toast(err.message); load(); }
   };
+  const setHl = async (e, c) => {
+    setData((d) => ({ ...d, events: d.events.map((x) => (x.id === e.id ? { ...x, hl: c } : x)) })); setSomeday((l) => l.map((x) => (x.id === e.id ? { ...x, hl: c } : x)));
+    try { await api.patch(`/api/events/${e.id}`, { hl: c }); } catch (err) { toast(err.message); load(); }
+  };
   const remove = async (e) => { try { await api.del(`/api/events/${e.id}`); load(); } catch (err) { toast(err.message); } };
   const rename = async (e, title) => {
     try { await api.patch(`/api/events/${e.id}`, { title }); load(); } catch (err) { toast(err.message); load(); }
@@ -107,7 +111,7 @@ export default function CalendarPage({ user }) {
   const step = (dir) => setAnchor(view === 'week' ? addDays(anchor, 7 * dir) : addMonths(anchor, dir));
   const today = todayStr();
   const ref = view === 'week' ? range.from : anchor;
-  const colProps = { done, onToggle: toggle, onOpen: (e, d) => setModal({ event: e, date: d }), onAdd: add, onRename: rename, onDelete: remove, onStar: star, onDropOn: dropOn, dragOver, setDragOver, today, calColors };
+  const colProps = { done, onToggle: toggle, onOpen: (e, d) => setModal({ event: e, date: d }), onAdd: add, onRename: rename, onDelete: remove, onStar: star, onColor: setHl, onDropOn: dropOn, dragOver, setDragOver, today, calColors };
 
   return (
     <div className="page wide">
@@ -163,7 +167,7 @@ export default function CalendarPage({ user }) {
 }
 
 /* One day (or the Someday list): a header, then ruled lines you can type on. */
-function DayColumn({ date, items, lines, done, onToggle, onOpen, onAdd, onRename, onDelete, onStar, onDropOn, dragOver, setDragOver, today, calColors }) {
+function DayColumn({ date, items, lines, done, onToggle, onOpen, onAdd, onRename, onDelete, onStar, onColor, onDropOn, dragOver, setDragOver, today, calColors }) {
   const isSomeday = date.startsWith('someday');
   const colRef = useRef(null);
   const [ins, setIns] = useState(null); // where a dragged line would land (index among items)
@@ -212,7 +216,7 @@ function DayColumn({ date, items, lines, done, onToggle, onOpen, onAdd, onRename
       {items.map((e, i) => (
         <Line key={e.id} idx={i} mark={dragOver === date && ins === i ? 'before' : dragOver === date && ins === items.length && i === items.length - 1 ? 'after' : ''}
           e={e} date={date} isDone={isSomeday ? !!e.done : done.has(`${e.id}|${date}`)}
-          calColor={calColors && calColors[e.calendar_id]} onToggle={() => onToggle(e, date)} onOpen={() => onOpen(e, isSomeday ? e.start_date : date)} onRename={(t) => onRename(e, t)} onDelete={() => onDelete(e)} onStar={() => onStar(e)} />
+          calColor={calColors && calColors[e.calendar_id]} onToggle={() => onToggle(e, date)} onOpen={() => onOpen(e, isSomeday ? e.start_date : date)} onRename={(t) => onRename(e, t)} onDelete={() => onDelete(e)} onStar={() => onStar(e)} onColor={(c) => onColor(e, c)} />
       ))}
       <NewLine label={isSomeday ? 'Add to Someday' : `Add to ${date}`} onAdd={add} />
       {Array.from({ length: fillers }, (_, i) => <div key={i} className="tw-line" onMouseDown={toFree} />)}
@@ -232,7 +236,8 @@ function NewLine({ label, onAdd }) {
   );
 }
 
-function Line({ e, idx, mark, date, isDone, calColor, onToggle, onOpen, onRename, onDelete, onStar }) {
+function Line({ e, idx, mark, date, isDone, calColor, onToggle, onOpen, onRename, onDelete, onStar, onColor }) {
+  const inp = useRef(null);
   const [text, setText] = useState(e.title);
   useEffect(() => setText(e.title), [e.title]);
   const recurring = e.rec_freq !== 'none';
@@ -241,21 +246,32 @@ function Line({ e, idx, mark, date, isDone, calColor, onToggle, onOpen, onRename
     <div className={'tw-line has' + (isDone ? ' done' : '') + (mark ? ' ins-' + mark : '')} data-idx={idx}
       onContextMenu={(ev) => openMenu(ev, [
         { label: 'Edit…', onClick: onOpen }, { label: e.starred ? 'Remove star' : 'Star', onClick: onStar }, { label: isDone ? 'Mark as not done' : 'Mark as done', onClick: onToggle },
+        { label: 'Highlight', items: [{ label: 'None', onClick: () => onColor(null), disabled: !e.hl }, 'sep', ...HL_COLORS.map((c) => ({ label: HL_NAMES[c], onClick: () => onColor(c), disabled: e.hl === c }))] },
         'sep', { label: recurring ? 'Delete whole series' : 'Delete', danger: true, confirm: true, onClick: onDelete },
       ])}
       onDoubleClick={(ev) => { if (!ev.target.closest('input,button')) onOpen(); }}
+      onClick={(ev) => { if (ev.target === ev.currentTarget || ev.target.classList.contains('tw-hl') || ev.target.classList.contains('tw-fill')) inp.current?.focus(); }}
       draggable
       onDragStart={(ev) => { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', JSON.stringify({ id: e.id, rec: recurring, from: e.someday ? `someday:${e.someday_area || 0}` : date })); }}>
       <button type="button" className="tw-check" onClick={onToggle} aria-label={isDone ? 'Mark as not done' : 'Mark as done'} />
       <button type="button" className={'tw-star' + (e.starred ? ' on' : '')} onClick={onStar} aria-label={e.starred ? 'Remove star' : 'Star'} title={e.starred ? 'Remove star' : 'Star'}>{e.starred ? '★' : '☆'}</button>
       {calColor && <span className="tw-cal" style={{ background: calColor }} />}
       {e.start_time && <span className="tw-time" title="Edit details" onClick={onOpen}>{fmtTime(e.start_time)}{e.end_time ? `–${fmtTime(e.end_time)}` : ''}</span>}
-      <input className="tw-text" value={text} maxLength={200} onChange={(ev) => setText(ev.target.value)} onBlur={commit}
-        onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); if (ev.key === 'Escape') { setText(e.title); ev.currentTarget.blur(); } }} />
+      {(() => {
+        const field = <input ref={inp} className="tw-text" size={1} value={text} maxLength={200} onChange={(ev) => setText(ev.target.value)} onBlur={commit}
+          onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); if (ev.key === 'Escape') { setText(e.title); ev.currentTarget.blur(); } }} />;
+        return e.hl
+          ? <><span className="tw-hl" style={{ '--hl': e.hl }}><span className="tw-sizer" aria-hidden="true">{text || ' '}</span>{field}</span><span className="tw-fill" /></>
+          : field;
+      })()}
       {recurring && <span className="tw-rec" title={describeRecurrence(e)}>↻</span>}
+      <button type="button" className="tw-more" onClick={onOpen} aria-label="Edit details" title="Edit details">⋯</button>
     </div>
   );
 }
+
+export const HL_COLORS = ['#d9b32b', '#d98a2b', '#d9573f', '#d1608f', '#9a7bc4', '#5b9bd1', '#4fa095', '#6aa84f'];
+const HL_NAMES = { '#d9b32b': 'Yellow', '#d98a2b': 'Orange', '#d9573f': 'Red', '#d1608f': 'Pink', '#9a7bc4': 'Purple', '#5b9bd1': 'Blue', '#4fa095': 'Teal', '#6aa84f': 'Green' };
 
 /* ======================= event editor ======================= */
 function EventModal({ event, date, user, calendars, defaultCal, onClose, onChanged }) {
@@ -265,7 +281,7 @@ function EventModal({ event, date, user, calendars, defaultCal, onClose, onChang
     start_time: event?.start_time || '', end_time: event?.end_time || '',
     rec_freq: event?.rec_freq || 'none', rec_interval: event?.rec_interval || 1,
     rec_days: event?.rec_days ? event.rec_days.split(',').map(Number) : [],
-    rec_until: event?.rec_until || '',
+    rec_until: event?.rec_until || '', hl: event?.hl || null,
     link: event?.link_type && event.link_id ? { type: event.link_type, id: event.link_id, label: event.link_label, title: event.link_title, project: event.link_project } : null,
   }));
   const [error, setError] = useState('');
@@ -280,7 +296,7 @@ function EventModal({ event, date, user, calendars, defaultCal, onClose, onChang
       start_time: f.start_time || null, end_time: f.start_time && f.end_time ? f.end_time : null,
       rec_freq: f.rec_freq, rec_interval: Number(f.rec_interval) || 1,
       rec_days: f.rec_freq === 'weekly' ? days.join(',') : '', rec_until: f.rec_freq !== 'none' && f.rec_until ? f.rec_until : null,
-      link_type: f.link ? f.link.type : null, link_id: f.link ? f.link.id : null,
+      link_type: f.link ? f.link.type : null, link_id: f.link ? f.link.id : null, hl: f.hl || null,
     };
   };
   async function save(e) {
@@ -327,6 +343,12 @@ function EventModal({ event, date, user, calendars, defaultCal, onClose, onChang
             {event && <div className="muted small" style={{ marginTop: -8, marginBottom: 20 }}>Changes apply to the whole series. Check items off one day at a time.</div>}
           </>
         )}
+        <Field label="Highlight">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <button type="button" className={'btn sm' + (f.hl ? ' ghost' : '')} onClick={() => set('hl', null)}>None</button>
+            <ColorPick colors={HL_COLORS} value={f.hl || ''} onChange={(c) => set('hl', c)} />
+          </div>
+        </Field>
         <Field label="Notes"><textarea className="textarea" style={{ minHeight: 64 }} maxLength={10000} value={f.notes} onChange={(e) => set('notes', e.target.value)} /></Field>
         <Field label="Linked task or idea">
           {f.link ? (

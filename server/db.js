@@ -156,6 +156,7 @@ if (!eventCols.has('someday')) db.exec('ALTER TABLE events ADD COLUMN someday IN
 if (!eventCols.has('someday_area')) db.exec('ALTER TABLE events ADD COLUMN someday_area INTEGER NOT NULL DEFAULT 0');
 if (!eventCols.has('sort_order')) { db.exec('ALTER TABLE events ADD COLUMN sort_order REAL NOT NULL DEFAULT 0'); db.exec('UPDATE events SET sort_order=id'); }
 if (!eventCols.has('starred')) db.exec('ALTER TABLE events ADD COLUMN starred INTEGER NOT NULL DEFAULT 0');
+if (!eventCols.has('hl')) db.exec('ALTER TABLE events ADD COLUMN hl TEXT');
 db.exec("UPDATE projects SET github_repo='https://github.com/'||github_repo WHERE github_repo IS NOT NULL AND github_repo<>'' AND github_repo NOT LIKE 'http%'");
 if (!eventCols.has('calendar_id')) db.exec('ALTER TABLE events ADD COLUMN calendar_id INTEGER REFERENCES calendars(id) ON DELETE CASCADE');
 

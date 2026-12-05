@@ -25,6 +25,7 @@ const eventBase = z.object({
   someday_area: z.number().int().min(0).max(2),
   calendar_id: z.number().int(),
   starred: z.number().int().min(0).max(1),
+  hl: z.string().regex(/^#[0-9a-fA-F]{6}$/).transform((v) => v.toLowerCase()).nullable(), // highlight color
   sort_order: z.number().finite().min(-1e12).max(1e12),
 });
 
@@ -75,17 +76,17 @@ router.get('/someday', (req, res) => {
 router.post('/', (req, res, next) => {
   try {
     const b = normalize(parse(eventBase.partial({
-      notes: true, start_time: true, end_time: true, rec_freq: true, rec_interval: true, rec_days: true, rec_until: true, link_type: true, link_id: true, someday: true, someday_area: true, calendar_id: true, starred: true, sort_order: true,
+      notes: true, start_time: true, end_time: true, rec_freq: true, rec_interval: true, rec_days: true, rec_until: true, link_type: true, link_id: true, someday: true, someday_area: true, calendar_id: true, starred: true, sort_order: true, hl: true,
     }), req.body));
     checkLink(req.user.id, b.link_type, b.link_id);
     const calId = b.calendar_id ? ownCalendar(req.user.id, b.calendar_id).id : ensureDefaultCalendar(req.user.id).id;
     checkCount('SELECT COUNT(*) n FROM events WHERE user_id=?', [req.user.id], LIMITS.events, 'events');
     const t = now();
     const info = db.prepare(
-      `INSERT INTO events (user_id,title,notes,start_date,start_time,end_time,rec_freq,rec_interval,rec_days,rec_until,link_type,link_id,someday,someday_area,calendar_id,starred,sort_order,created_at,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+1 FROM events WHERE user_id=?),?,?)`
+      `INSERT INTO events (user_id,title,notes,start_date,start_time,end_time,rec_freq,rec_interval,rec_days,rec_until,link_type,link_id,someday,someday_area,calendar_id,starred,hl,sort_order,created_at,updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+1 FROM events WHERE user_id=?),?,?)`
     ).run(req.user.id, b.title, b.notes || '', b.start_date, b.start_time ?? null, b.end_time ?? null, b.rec_freq || 'none',
-      b.rec_interval || 1, b.rec_days || '', b.rec_until ?? null, b.link_type ?? null, b.link_id ?? null, b.someday ? 1 : 0, b.someday_area ?? 0, calId, b.starred ?? 0, req.user.id, t, t);
+      b.rec_interval || 1, b.rec_days || '', b.rec_until ?? null, b.link_type ?? null, b.link_id ?? null, b.someday ? 1 : 0, b.someday_area ?? 0, calId, b.starred ?? 0, b.hl ?? null, req.user.id, t, t);
     res.status(201).json(db.prepare(`${SELECT_EVENTS} WHERE e.id=?`).get(info.lastInsertRowid));
   } catch (e) { next(e); }
 });
