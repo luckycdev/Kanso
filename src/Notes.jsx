@@ -28,6 +28,25 @@ const plusTasks = (md) => (md || '').replace(/^([ \t]*)[-*+] \[([ xX])\] /gm, '$
 const tightTasks = (md) => plusTasks(md).replace(/(^[ \t]*\+ \[[ xX]\] [^\n]*)\n\n(?=[ \t]*\+ \[[ xX]\] )/gm, '$1\n');
 const unescapeWiki = (md) => tightTasks(md).replace(/\\\[\\\[([\s\S]*?)\\\]\\\]/g, (_m, inner) => `[[${inner.replace(/\\([_*~`\\])/g, '$1')}]]`);
 
+/* Put an uploaded image where the cursor was when you pasted (or where you dropped it). The spot is
+   remembered before the upload starts and mapped through any edits made while it uploads. On an empty
+   line or at the very start of one the image floats left so text wraps beside it; anywhere else it
+   sits inline, right at the cursor. */
+async function insertUploaded(editor, file, at) {
+  const startPos = at ?? editor.state.selection.from;
+  const track = { pos: startPos };
+  const onTr = ({ transaction }) => { if (transaction.docChanged) track.pos = transaction.mapping.map(track.pos); };
+  editor.on('transaction', onTr);
+  try {
+    const url = await uploadImage(file);
+    const pos = Math.min(track.pos, editor.state.doc.content.size);
+    const $p = editor.state.doc.resolve(pos);
+    const align = $p.parentOffset === 0 ? 'left' : 'inline';
+    editor.chain().focus().insertContentAt(pos, { type: 'image', attrs: { src: url, align } }).run();
+  } finally { editor.off('transaction', onTr); }
+}
+const dropPos = (view, ev) => view.posAtCoords({ left: ev.clientX, top: ev.clientY })?.pos;
+
 /* Lists. "* " makes dots (disc, circle, square, repeating), "- " makes hyphens at every level,
    "a. " makes letters (A, then a, then A...). Stored as markdown: "*" dots, "-" hyphens, "1)" letters. */
 const Bullets = BulletList.extend({
@@ -430,10 +449,10 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
         if (!files.length) return false;
         ev.preventDefault(); files.forEach((f) => addImageRef.current(f)); return true;
       },
-      handleDrop: (_v, ev) => {
+      handleDrop: (view, ev) => {
         const files = [...(ev.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
         if (!files.length) return false;
-        ev.preventDefault(); files.forEach((f) => addImageRef.current(f)); return true;
+        ev.preventDefault(); const at = dropPos(view, ev); files.forEach((f) => addImageRef.current(f, at)); return true;
       },
     },
     onCreate: ({ editor: e }) => count(e),
@@ -444,14 +463,10 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
   });
 
   const addImageRef = useRef(() => {});
-  addImageRef.current = async (file) => {
+  addImageRef.current = async (file, at) => {
     if (!editor) return;
     setStatus('Uploading image…');
-    try {
-      const url = await uploadImage(file);
-      editor.chain().focus().setImage({ src: url, align: 'left' }).run();
-      setStatus('');
-    } catch (e) { setStatus(''); toast(e.message); }
+    try { await insertUploaded(editor, file, at); setStatus(''); } catch (e) { setStatus(''); toast(e.message); }
   };
 
   const backlinks = useMemo(() => {
@@ -681,18 +696,18 @@ export function RichDoc({ content, editable = false, onChange, placeholder = 'Wr
         if (!files.length || !editable) return false;
         ev.preventDefault(); files.forEach((f) => addImage(f)); return true;
       },
-      handleDrop: (_v, ev) => {
+      handleDrop: (view, ev) => {
         const files = [...(ev.dataTransfer?.files || [])].filter((f) => f.type.startsWith('image/'));
         if (!files.length || !editable) return false;
-        ev.preventDefault(); files.forEach((f) => addImage(f)); return true;
+        ev.preventDefault(); const at = dropPos(view, ev); files.forEach((f) => addImage(f, at)); return true;
       },
     },
     onUpdate: ({ editor: e }) => onChange && onChange(tightTasks(e.storage.markdown.getMarkdown())),
   });
   // read-only views follow the content they are given
   useEffect(() => { if (editor && !editable && content !== undefined) editor.commands.setContent(plusTasks(content), false); }, [editor, editable, content]);
-  async function addImage(file) {
-    try { const url = await uploadImage(file); editor?.chain().focus().setImage({ src: url, align: 'left' }).run(); } catch (e) { toast(e.message); }
+  async function addImage(file, at) {
+    try { if (editor) await insertUploaded(editor, file, at); } catch (e) { toast(e.message); }
   }
   if (!editor) return null;
   if (!editable) return <EditorContent editor={editor} className="richdoc" />;
