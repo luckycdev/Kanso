@@ -645,3 +645,11 @@ img.proj-badge { object-fit: cover; background: none; }
 @media (max-width: 760px) { .db { grid-template-columns: 1fr; } .db-tables { position: static; flex-direction: row; flex-wrap: wrap; } .mv-day { min-height: 64px; } }
 .richdoc .prose.readonly { min-height: 0; padding-bottom: 0; }
 .richdoc .prose.readonly > :last-child { margin-bottom: 0; }
+/* keep the star above the ⋯ button's fade so it isn't dimmed */
+.tw-line .tw-star { position: relative; z-index: 3; }
+/* calendar line buttons: full strength, never dimmed by anything around them */
+.tw-line .tw-star, .tw-line .tw-more { color: var(--soft); }
+.tw-line .tw-star:hover, .tw-line .tw-more:hover { color: var(--fg); }
+.tw-line .tw-star.on, .tw-line .tw-star.on:hover { color: #d9a021; }
+/* wordmark: a round accent dot centred on the lowercase letters, like the preview image */
+.brand span.brand-dot { display: inline-block; width: .2em; height: .2em; border-radius: 50%; background: var(--accent); margin: 0 .14em; vertical-align: .14em; }

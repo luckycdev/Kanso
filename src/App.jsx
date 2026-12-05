@@ -68,7 +68,7 @@ export default function App() {
   return (
     <div className="app">
       <aside className="side">
-        <a className="brand" href="#/">Kan<span>·</span>so</a>
+        <a className="brand" href="#/">Kan<span className="brand-dot" aria-hidden="true" />so</a>
         <nav className="nav">
           <a href="#/" className={section === 'projects' ? 'on' : ''}>Projects</a>
           <a href="#/calendar" className={section === 'calendar' ? 'on' : ''}>Calendar</a>

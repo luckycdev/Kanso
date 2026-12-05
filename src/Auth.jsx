@@ -32,7 +32,7 @@ export default function Auth({ signupOpen, onAuthed, resetToken }) {
   return (
     <div className="auth">
       <form className="auth-box" onSubmit={submit}>
-        <div className="brand">Kan<span>·</span>so</div>
+        <div className="brand">Kan<span className="brand-dot" aria-hidden="true" />so</div>
         <div className="tag">{mode === 'forgot' ? 'Reset your password' : mode === 'reset' ? 'Choose a new password' : 'Plan less. Do more.'}</div>
         {mode !== 'reset' && (
           <div className="field"><label htmlFor="em">Email</label>
