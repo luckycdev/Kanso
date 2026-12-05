@@ -84,11 +84,12 @@ function htmlToText(html) {
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
 }
 
-// Stored markdown uses {c:#hex}…{/c} for color, {h:#hex}…{/h} for highlight and "1)" for letter lists.
+// Stored markdown uses {c:#hex}…{/c} for color, {h:#hex}…{/h} for highlight, {u}…{/u} for underline and "1)" for letter lists.
 // Make it plain, portable markdown.
 function portableMarkdown(md) {
   md = md.replace(/\{c:(#[0-9a-fA-F]{6})\}([\s\S]*?)\{\/c\}/g, '<span style="color:$1">$2</span>')
-    .replace(/\{h:(#[0-9a-fA-F]{6})\}([\s\S]*?)\{\/h\}/g, '<mark style="background:$1">$2</mark>');
+    .replace(/\{h:(#[0-9a-fA-F]{6})\}([\s\S]*?)\{\/h\}/g, '<mark style="background:$1">$2</mark>')
+    .replace(/\{u\}([\s\S]*?)\{\/u\}/g, '<u>$1</u>');
   return md.replace(/^(\s*)(\d+)\) /gm, (_m, sp, n) => {
     const depth = Math.floor(sp.length / 3), c = String.fromCharCode(96 + (((+n - 1) % 26) + 1));
     return `${sp}${depth % 2 ? c : c.toUpperCase()}. `;
@@ -121,6 +122,7 @@ async function buildDocx(title, html) {
       if (t === 'STRONG' || t === 'B') f.bold = true;
       if (t === 'EM' || t === 'I') f.italics = true;
       if (t === 'S' || t === 'DEL') f.strike = true;
+      if (t === 'U') f.underline = {};
       if (t === 'CODE') { f.font = 'Consolas'; f.shading = { type: 'clear', fill: 'EEEBE4' }; }
       if (n.getAttribute('data-color')) f.color = hex(n.getAttribute('data-color'));
       if (n.getAttribute('data-hl')) f.shading = { type: 'clear', fill: hex(n.getAttribute('data-hl')) };

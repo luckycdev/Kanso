@@ -148,6 +148,45 @@ function colorMark(name, tag, attr, styleOf, key) {
 }
 const TextColor = colorMark('textColor', 'span', 'data-color', (c) => `color:${c}`, 'c');
 const Highlight = colorMark('highlight', 'mark', 'data-hl', (c) => `background-color:${c}`, 'h');
+// Underline: markdown has none, so it is stored as {u}…{/u} (like the color marks). Ctrl/Cmd+U.
+const Underline = Mark.create({
+  name: 'underline',
+  parseHTML() { return [{ tag: 'u' }, { style: 'text-decoration', getAttrs: (v) => (/underline/.test(v) ? null : false) }]; },
+  renderHTML() { return ['u', 0]; },
+  addCommands() { return { toggleUnderline: () => ({ commands }) => commands.toggleMark(this.name) }; },
+  addKeyboardShortcuts() { return { 'Mod-u': () => this.editor.commands.toggleUnderline(), 'Mod-U': () => this.editor.commands.toggleUnderline() }; },
+  addStorage() {
+    return {
+      markdown: {
+        serialize: { open: '{u}', close: '{/u}', mixable: true, expelEnclosingWhitespace: true },
+        parse: {
+          setup(md) {
+            md.inline.ruler.before('emphasis', 'kanso_u', (state, silent) => {
+              const pos = state.pos, src = state.src;
+              if (!src.startsWith('{u}', pos)) return false;
+              const end = src.indexOf('{/u}', pos + 3);
+              if (end < 0) return false;
+              if (!silent) {
+                state.push('html_inline', '', 0).content = '<u>';
+                const oldMax = state.posMax; state.pos = pos + 3; state.posMax = end;
+                state.md.inline.tokenize(state);
+                state.posMax = oldMax;
+                state.push('html_inline', '', 0).content = '</u>';
+              }
+              state.pos = end + 4;
+              return true;
+            });
+          },
+        },
+      },
+    };
+  },
+});
+// Extra strikethrough shortcut (Ctrl+Shift+S is taken by some browsers, e.g. Firefox screenshots).
+const StrikeKeys = Extension.create({
+  name: 'strikeKeys',
+  addKeyboardShortcuts() { return { 'Mod-Shift-x': () => this.editor.commands.toggleStrike(), 'Mod-Shift-X': () => this.editor.commands.toggleStrike() }; },
+});
 const TEXT_COLORS = ['#d9573f', '#d9822b', '#b8962e', '#3f9f6b', '#3f86c9', '#8a63c9', '#c75b8f', '#8a857c'];
 const HL_COLORS = ['#ffe58a', '#f9c9a0', '#f6c4d4', '#cbe8c8', '#bcd8f5', '#dccbf2', '#d9d5cc'];
 
@@ -368,7 +407,7 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, bulletList: false, orderedList: false }),
-      Bullets, Ordered, ListInherit, TextColor, Highlight,
+      Bullets, Ordered, ListInherit, TextColor, Highlight, Underline, StrikeKeys,
       SafeLink.configure({ openOnClick: false, autolink: true, linkOnPaste: true, HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' } }),
       TaskList, TaskItem.configure({ nested: true }),
       SafeImage.configure({ allowBase64: false, inline: true }),
@@ -495,7 +534,7 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
       'sep',
       { label: 'Format', items: [
         { label: 'Bold', onClick: run((c) => c.toggleBold()) }, { label: 'Italic', onClick: run((c) => c.toggleItalic()) },
-        { label: 'Strikethrough', onClick: run((c) => c.toggleStrike()) }, { label: 'Code', onClick: run((c) => c.toggleCode()) },
+        { label: 'Underline', onClick: run((c) => c.toggleUnderline()) }, { label: 'Strikethrough', onClick: run((c) => c.toggleStrike()) }, { label: 'Code', onClick: run((c) => c.toggleCode()) },
         { label: 'Highlight', onClick: run((c) => c.setMark('highlight', { color: HL_COLORS[0] })) }, { label: 'Clear highlight and color', onClick: run((c) => c.unsetMark('highlight').unsetMark('textColor')) },
       ] },
       { label: 'Turn into', items: [
@@ -576,9 +615,10 @@ function NoteEditor({ note, notes, projects, onPatch, onDelete, onOpenTitle, onF
         onKeyDown={(e) => { if (e.key === 'Enter' && editor) { e.preventDefault(); editor.view.focus(); editor.commands.setTextSelection(1); } }} />
       {editor && (
         <BubbleMenu editor={editor} shouldShow={({ state, view }) => !state.selection.empty && !state.selection.node && (view.hasFocus() || !!document.activeElement?.closest?.('.bubble'))} tippyOptions={{ duration: 100, maxWidth: 'none' }} className="bubble">
-          <B t="Bold" on={editor.isActive('bold')} run={() => editor.chain().focus().toggleBold().run()}><b>B</b></B>
-          <B t="Italic" on={editor.isActive('italic')} run={() => editor.chain().focus().toggleItalic().run()}><i>I</i></B>
-          <B t="Strikethrough" on={editor.isActive('strike')} run={() => editor.chain().focus().toggleStrike().run()}><StrikeIcon /></B>
+          <B t="Bold (Ctrl+B)" on={editor.isActive('bold')} run={() => editor.chain().focus().toggleBold().run()}><b>B</b></B>
+          <B t="Italic (Ctrl+I)" on={editor.isActive('italic')} run={() => editor.chain().focus().toggleItalic().run()}><i>I</i></B>
+          <B t="Underline (Ctrl+U)" on={editor.isActive('underline')} run={() => editor.chain().focus().toggleUnderline().run()}><u>U</u></B>
+          <B t="Strikethrough (Ctrl+Shift+X)" on={editor.isActive('strike')} run={() => editor.chain().focus().toggleStrike().run()}><StrikeIcon /></B>
           <B t="Code" on={editor.isActive('code')} run={() => editor.chain().focus().toggleCode().run()}>{'</>'}</B>
           <B t="Link" on={editor.isActive('link')} run={setLink}><LinkIcon /></B>
           <span className="pal-wrap">
