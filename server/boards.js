@@ -3,6 +3,7 @@ import express from 'express';
 import { z } from 'zod';
 import { db, now, updateRow } from './db.js';
 import { LIMITS, checkCount } from './limits.js';
+import { trashProject } from './trash.js';
 import {
   parse, httpError, idParam, dateStr, repoStr, urlStr, color,
   ISSUE_TYPES, ISSUE_STATUSES, IDEA_STATUSES, LEVELS,
@@ -14,12 +15,13 @@ const title = z.string().trim().min(1, 'Title is required').max(200);
 const desc = z.string().max(20000);
 
 function ownProject(userId, id) {
-  const p = db.prepare('SELECT * FROM projects WHERE id=? AND user_id=?').get(id, userId);
+  const p = db.prepare('SELECT * FROM projects WHERE id=? AND user_id=? AND deleted_at IS NULL').get(id, userId);
   if (!p) throw httpError(404, 'Project not found');
   return p;
 }
 function ownRow(table, userId, id, label) {
-  const r = db.prepare(`SELECT * FROM ${table} WHERE id=? AND user_id=?`).get(id, userId);
+  // issues and ideas of a project in Recently deleted can't be changed until it is restored
+  const r = db.prepare(`SELECT t.* FROM ${table} t JOIN projects p ON p.id=t.project_id WHERE t.id=? AND t.user_id=? AND p.deleted_at IS NULL`).get(id, userId);
   if (!r) throw httpError(404, `${label} not found`);
   return r;
 }
@@ -39,7 +41,7 @@ router.get('/projects', (req, res) => {
       `SELECT p.*,
         (SELECT COUNT(*) FROM issues i WHERE i.project_id=p.id AND i.status<>'done') AS open_issues,
         (SELECT COUNT(*) FROM ideas d WHERE d.project_id=p.id AND d.status<>'done') AS open_ideas
-       FROM projects p WHERE p.user_id=? ORDER BY p.name COLLATE NOCASE`
+       FROM projects p WHERE p.user_id=? AND p.deleted_at IS NULL ORDER BY p.name COLLATE NOCASE`
     ).all(req.user.id)
   );
 });
@@ -55,7 +57,7 @@ function makeKey(userId, name) {
 router.post('/projects', (req, res, next) => {
   try {
     const b = parse(projectBase.partial({ color: true, description: true, github_repo: true, icon: true }), req.body);
-    checkCount('SELECT COUNT(*) n FROM projects WHERE user_id=?', [req.user.id], LIMITS.projects, 'projects');
+    checkCount('SELECT COUNT(*) n FROM projects WHERE user_id=? AND deleted_at IS NULL', [req.user.id], LIMITS.projects, 'projects');
     if (b.icon && !ownsImage(req.user.id, b.icon)) throw httpError(400, 'Unknown image');
     b.key = makeKey(req.user.id, b.name);
     const t = now();
@@ -83,11 +85,7 @@ router.patch('/projects/:id', (req, res, next) => {
 router.delete('/projects/:id', (req, res, next) => {
   try {
     const p = ownProject(req.user.id, idParam(req.params.id));
-    db.transaction(() => {
-      db.prepare(`UPDATE events SET link_type=NULL, link_id=NULL WHERE user_id=? AND link_type='issue' AND link_id IN (SELECT id FROM issues WHERE project_id=?)`).run(req.user.id, p.id);
-      db.prepare(`UPDATE events SET link_type=NULL, link_id=NULL WHERE user_id=? AND link_type='idea' AND link_id IN (SELECT id FROM ideas WHERE project_id=?)`).run(req.user.id, p.id);
-      db.prepare('DELETE FROM projects WHERE id=?').run(p.id);
-    })();
+    trashProject(req.user.id, p.id); // kept in Recently deleted, with everything in it
     res.json({ ok: true });
   } catch (e) { next(e); }
 });
@@ -239,11 +237,11 @@ router.get('/items', (req, res) => {
   const like = `%${q}%`;
   const issues = db.prepare(
     `SELECT i.id, i.title, i.status, p.name AS pname, i.number, p.id AS project_id, p.color FROM issues i JOIN projects p ON p.id=i.project_id
-     WHERE i.user_id=? AND i.status<>'done' AND (i.title LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\') ORDER BY i.updated_at DESC LIMIT 15`
+     WHERE i.user_id=? AND p.deleted_at IS NULL AND i.status<>'done' AND (i.title LIKE ? ESCAPE '\\' OR p.name LIKE ? ESCAPE '\\') ORDER BY i.updated_at DESC LIMIT 15`
   ).all(req.user.id, like, like).map((r) => ({ ...r, type: 'issue' }));
   const ideas = db.prepare(
     `SELECT d.id, d.title, d.status, p.name AS pname, p.id AS project_id, p.color FROM ideas d JOIN projects p ON p.id=d.project_id
-     WHERE d.user_id=? AND d.status<>'done' AND d.title LIKE ? ESCAPE '\\' ORDER BY d.updated_at DESC LIMIT 15`
+     WHERE d.user_id=? AND p.deleted_at IS NULL AND d.status<>'done' AND d.title LIKE ? ESCAPE '\\' ORDER BY d.updated_at DESC LIMIT 15`
   ).all(req.user.id, like).map((r) => ({ ...r, type: 'idea' }));
   res.json([...issues, ...ideas]);
 });

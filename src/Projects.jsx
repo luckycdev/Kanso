@@ -23,6 +23,7 @@ export function ProjectsPage() {
     <div className="page">
       <div className="page-head">
         <h1>Projects</h1><div className="spacer" />
+        <a className="btn ghost" href="#/trash">Recently deleted</a>
         <button className="btn primary" onClick={() => setCreating(true)}>New project</button>
       </div>
       {projects && projects.length === 0 && (
@@ -92,7 +93,7 @@ function ProjectModal({ project, onClose, onSaved, onDeleted }) {
           <button className="btn primary">{project ? 'Save' : 'Create project'}</button>
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           <div className="spacer" />
-          {project && <ConfirmButton label="Delete project" confirmLabel="Delete everything in it?" onConfirm={async () => { await api.del(`/api/projects/${project.id}`); onDeleted(); }} />}
+          {project && <ConfirmButton label="Delete project" confirmLabel="Move it to Recently deleted?" onConfirm={async () => { await api.del(`/api/projects/${project.id}`); toast('Moved to Recently deleted. You can restore it for 90 days.'); onDeleted(); }} />}
         </div>
       </form>
     </Modal>

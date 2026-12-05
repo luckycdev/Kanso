@@ -157,3 +157,10 @@ export function ColorPick({ colors, value, onChange }) {
     </div>
   );
 }
+
+/* Plain text with http(s) links made clickable. Rendered as React text nodes, never as HTML. */
+const URL_RE = /(https?:\/\/[^\s<>"')\]]+)/g;
+export function LinkText({ text }) {
+  const parts = String(text || '').split(URL_RE);
+  return parts.map((p, i) => (i % 2 ? <a key={i} href={p} target="_blank" rel="noopener noreferrer">{p}</a> : p));
+}

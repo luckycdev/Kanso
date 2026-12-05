@@ -43,8 +43,8 @@ function normalize(b) {
 
 const SELECT_EVENTS = `
   SELECT e.*,
-    CASE e.link_type WHEN 'issue' THEN (SELECT p.name||' #'||i.number FROM issues i JOIN projects p ON p.id=i.project_id WHERE i.id=e.link_id)
-                     WHEN 'idea' THEN (SELECT p.name FROM ideas d JOIN projects p ON p.id=d.project_id WHERE d.id=e.link_id) END AS link_label,
+    CASE e.link_type WHEN 'issue' THEN (SELECT p.name||' #'||i.number FROM issues i JOIN projects p ON p.id=i.project_id WHERE i.id=e.link_id AND p.deleted_at IS NULL)
+                     WHEN 'idea' THEN (SELECT p.name FROM ideas d JOIN projects p ON p.id=d.project_id WHERE d.id=e.link_id AND p.deleted_at IS NULL) END AS link_label,
     CASE e.link_type WHEN 'issue' THEN (SELECT i.project_id FROM issues i WHERE i.id=e.link_id)
                      WHEN 'idea' THEN (SELECT d.project_id FROM ideas d WHERE d.id=e.link_id) END AS link_project,
     CASE e.link_type WHEN 'issue' THEN (SELECT i.title FROM issues i WHERE i.id=e.link_id)
@@ -157,10 +157,10 @@ const feedLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders:
 icsRouter.get('/:token.ics', feedLimiter, (req, res) => {
   const token = req.params.token;
   const valid = /^[0-9a-f]{48}$/.test(token);
-  let u = valid ? db.prepare('SELECT id, tz FROM users WHERE ics_token=?').get(token) : null;
+  let u = valid ? db.prepare('SELECT id, tz FROM users WHERE ics_token=? AND disabled=0').get(token) : null;
   let calId = null, calName = 'Kanso';
   if (!u && valid) {
-    const c = db.prepare('SELECT c.id, c.name, c.user_id, us.tz FROM calendars c JOIN users us ON us.id=c.user_id WHERE c.ics_token=?').get(token);
+    const c = db.prepare('SELECT c.id, c.name, c.user_id, us.tz FROM calendars c JOIN users us ON us.id=c.user_id WHERE c.ics_token=? AND us.disabled=0').get(token);
     if (c) { u = { id: c.user_id, tz: c.tz }; calId = c.id; calName = c.name; }
   }
   if (!u) return res.status(404).type('text/plain').send('Not found');

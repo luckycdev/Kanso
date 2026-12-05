@@ -6,7 +6,10 @@ import rateLimit from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { attachUser, requireAuth, router as authRouter, purgeSessions } from './auth.js';
+import { attachUser, requireAuth, requireAdmin, router as authRouter, purgeSessions, syncEnvAdmins } from './auth.js';
+import { router as adminRouter } from './admin.js';
+import { router as newsRouter } from './news.js';
+import { router as trashRouter, purgeTrash } from './trash.js';
 import { router as boards } from './boards.js';
 import { router as notes } from './notes.js';
 import { router as events, icsRouter } from './events.js';
@@ -65,6 +68,9 @@ app.use('/api', (_req, res, next) => { res.set('Cache-Control', 'no-store'); nex
 app.use('/cal', icsRouter);
 app.use('/api', attachUser);
 app.use('/api/auth', authRouter);
+app.use('/api/admin', requireAdmin, adminRouter);
+app.use('/api/news', requireAuth, newsRouter);
+app.use('/api/trash', requireAuth, trashRouter);
 app.use('/api/notes', requireAuth, notes);
 app.use('/api/events', requireAuth, events);
 app.use('/api/calendars', requireAuth, calendars);
@@ -90,8 +96,9 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: status === 500 ? 'Something went wrong' : err.message });
 });
 
-purgeSessions(); purgeImages();
-setInterval(() => { purgeSessions(); purgeImages(); }, 15 * 60 * 1000).unref();
+syncEnvAdmins();
+purgeSessions(); purgeTrash(); purgeImages();
+setInterval(() => { purgeSessions(); purgeTrash(); purgeImages(); }, 15 * 60 * 1000).unref();
 
 const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || '127.0.0.1';

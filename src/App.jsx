@@ -9,6 +9,9 @@ import { ProjectsPage, ProjectPage } from './Projects.jsx';
 const NotesPage = lazy(() => import('./Notes.jsx')); // the editor is big: only load it when Notes is opened
 import CalendarPage from './Calendar.jsx';
 import SettingsPage from './Settings.jsx';
+import NewsPage from './News.jsx';
+import TrashPage from './Trash.jsx';
+const AdminPage = lazy(() => import('./Admin.jsx'));
 
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined = loading
@@ -21,13 +24,15 @@ export default function App() {
     const onHash = () => setRoute(parseHash());
     const onUnauth = () => setSession((s) => ({ ...(s || {}), user: null }));
     const onPrefs = () => setTheme(getTheme());
+    const onSeen = () => setSession((s) => (s ? { ...s, unreadNews: 0 } : s));
+    window.addEventListener('kanso-news-seen', onSeen);
     window.addEventListener('kanso-prefs', onPrefs);
     window.addEventListener('hashchange', onHash);
     window.addEventListener('kanso-unauth', onUnauth);
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const onMq = () => getTheme() === 'system' && applyTheme('system');
     mq.addEventListener('change', onMq);
-    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('kanso-unauth', onUnauth); mq.removeEventListener('change', onMq); window.removeEventListener('kanso-prefs', onPrefs); };
+    return () => { window.removeEventListener('hashchange', onHash); window.removeEventListener('kanso-unauth', onUnauth); mq.removeEventListener('change', onMq); window.removeEventListener('kanso-prefs', onPrefs); window.removeEventListener('kanso-news-seen', onSeen); };
   }, []);
 
   const [pageName, setPageName] = useState('');
@@ -38,7 +43,7 @@ export default function App() {
   userRef.current = authed;
   useEffect(() => {
     const a = route.parts[0];
-    const sec = !authed ? (route.parts[0] === 'reset' ? 'Reset password' : 'Sign in') : a === 'notes' ? 'Notes' : a === 'calendar' ? 'Calendar' : a === 'settings' ? 'Settings' : a === 'p' ? 'Projects' : 'Projects';
+    const sec = !authed ? (route.parts[0] === 'reset' ? 'Reset password' : 'Sign in') : a === 'notes' ? 'Notes' : a === 'calendar' ? 'Calendar' : a === 'settings' ? 'Settings' : a === 'news' ? 'News' : a === 'trash' ? 'Recently deleted' : a === 'admin' ? 'Admin' : a === 'p' ? 'Projects' : 'Projects';
     document.title = `${pageName || sec} · Kanso`;
   }, [route, pageName, authed]);
 
@@ -49,11 +54,14 @@ export default function App() {
   if (!session.user) return <><Auth signupOpen={session.signup} onAuthed={setUser} resetToken={route.parts[0] === 'reset' ? route.parts[1] : null} /><Toaster /><ContextMenuHost /></>;
 
   const [a, b, c] = route.parts;
-  const section = a === 'notes' ? 'notes' : a === 'calendar' ? 'calendar' : a === 'settings' ? 'settings' : 'projects';
+  const section = ['notes', 'calendar', 'settings', 'news', 'trash'].includes(a) ? a : a === 'admin' && session.user.is_admin ? 'admin' : 'projects';
   let page;
   if (section === 'notes') page = <Suspense fallback={null}><NotesPage key="notes" noteId={b ? Number(b) : null} /></Suspense>;
   else if (section === 'calendar') page = <CalendarPage key="cal" user={session.user} />;
   else if (section === 'settings') page = <SettingsPage user={session.user} onUser={setUser} theme={theme} onTheme={(t) => { setTheme(t); applyTheme(t); savePref({ theme: t }); }} onLogout={logout} mail={session.mail} />;
+  else if (section === 'news') page = <NewsPage key="news" />;
+  else if (section === 'trash') page = <TrashPage key="trash" />;
+  else if (section === 'admin') page = <Suspense fallback={null}><AdminPage me={session.user} sub={b} id={b === 'users' && c ? Number(c) : null} /></Suspense>;
   else if (a === 'p' && b) page = <ProjectPage key={b} id={Number(b)} tab={c === 'ideas' ? 'ideas' : 'board'} query={route.query} />;
   else page = <ProjectsPage />;
 
@@ -67,7 +75,9 @@ export default function App() {
           <a href="#/notes" className={section === 'notes' ? 'on' : ''}>Notes</a>
         </nav>
         <div className="side-foot">
-          <a href="#/settings">Settings</a>
+          <a href="#/news" className={section === 'news' ? 'on' : ''}>News{session.unreadNews ? <span className="news-dot" title={`${session.unreadNews} new`} /> : null}</a>
+          {session.user.is_admin && <a href="#/admin" className={section === 'admin' ? 'on' : ''}>Admin</a>}
+          <a href="#/settings" className={section === 'settings' ? 'on' : ''}>Settings</a>
           <button onClick={logout}>Sign out</button>
         </div>
       </aside>

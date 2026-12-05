@@ -3,14 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "A workspace with a project board, ideas, notes, and a calendar in one place",
-  "license": "MIT",
+  "description": "Kanso: project boards, notes, ideas and a simple calendar in one self-hosted app.",
   "scripts": {
     "dev:server": "node --watch server/index.js",
     "dev:client": "vite",
     "build": "vite build",
     "start": "node server/index.js",
-    "local": "vite build && node server/index.js"
+    "local": "vite build && node server/index.js",
+    "admin": "node server/make-admin.js"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.0",

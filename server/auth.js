@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
-import { db, now } from './db.js';
+import { db, now, signupOpen } from './db.js';
 import { parse, httpError } from './validate.js';
 import { LIMITS, checkCount } from './limits.js';
 import { mailEnabled, sendMail, appUrl } from './mail.js';
@@ -14,12 +14,12 @@ const COOKIE = 'kanso_sid';
 const SESSION_MS = 30 * 24 * 3600 * 1000;
 const N = 32768, R = 8, P = 1;
 
-async function hashPassword(pw) {
+export async function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
   const key = await scrypt(pw, salt, 64, { N, r: R, p: P, maxmem: 128 * N * R * 2 });
   return `scrypt$${N}$${R}$${P}$${salt.toString('base64')}$${key.toString('base64')}`;
 }
-async function verifyPassword(pw, stored) {
+export async function verifyPassword(pw, stored) {
   const [alg, n, r, p, salt, hash] = stored.split('$');
   if (alg !== 'scrypt') return false;
   const expected = Buffer.from(hash, 'base64');
@@ -63,12 +63,12 @@ export function attachUser(req, _res, next) {
   if (typeof token === 'string' && token.length > 20 && token.length < 100) {
     const row = db
       .prepare(
-        `SELECT s.id_hash, s.last_seen, u.id, u.email, u.tz, u.prefs FROM sessions s JOIN users u ON u.id=s.user_id
-         WHERE s.id_hash=? AND s.expires_at > ?`
+        `SELECT s.id_hash, s.last_seen, u.id, u.email, u.tz, u.prefs, u.is_admin, u.news_seen_at FROM sessions s JOIN users u ON u.id=s.user_id
+         WHERE s.id_hash=? AND s.expires_at > ? AND u.disabled=0`
       )
       .get(sha(token), now());
     if (row) {
-      req.user = { id: row.id, email: row.email, tz: row.tz, prefs: parsePrefs(row.prefs) };
+      req.user = { id: row.id, email: row.email, tz: row.tz, prefs: parsePrefs(row.prefs), is_admin: !!row.is_admin, news_seen_at: row.news_seen_at };
       req.sessionHash = row.id_hash;
       if (Date.now() - Date.parse(row.last_seen) > 3600 * 1000) {
         db.prepare('UPDATE sessions SET last_seen=?, expires_at=? WHERE id_hash=?').run(
@@ -83,6 +83,22 @@ export function requireAuth(req, _res, next) {
   if (!req.user) return next(httpError(401, 'Not signed in'));
   next();
 }
+// is_admin is read fresh from the database on every request (attachUser), so removing it takes effect at once.
+export function requireAdmin(req, _res, next) {
+  if (!req.user) return next(httpError(401, 'Not signed in'));
+  if (!req.user.is_admin) return next(httpError(404, 'Not found')); // don't advertise that the admin area exists
+  next();
+}
+
+/* The first admin comes from ADMIN_EMAILS in .env (comma separated). Those accounts are made admins when
+   the server starts and when they sign up or sign in, and they can't be demoted from the site. */
+export const envAdmins = () => (process.env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+export function syncEnvAdmins() {
+  const list = envAdmins();
+  if (!list.length) return;
+  const q = db.prepare('UPDATE users SET is_admin=1 WHERE email=? AND is_admin=0');
+  for (const e of list) q.run(e);
+}
 
 const email = z.string().trim().toLowerCase().max(254).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email');
 const password = z.string().min(5, 'Use at least 5 characters').max(200, 'Password too long');
@@ -95,25 +111,29 @@ function parsePrefs(raw) { try { const o = JSON.parse(raw || '{}'); return o && 
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, skipSuccessfulRequests: true, message: { error: 'Too many attempts. Try again later.' } });
 const signupLimiter = rateLimit({ windowMs: 3600 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many sign-ups from this address.' } });
 
-const publicUser = (u) => ({ id: u.id, email: u.email, tz: u.tz, prefs: typeof u.prefs === 'string' ? parsePrefs(u.prefs) : (u.prefs || {}) });
+const publicUser = (u) => ({ id: u.id, email: u.email, tz: u.tz, is_admin: !!u.is_admin, prefs: typeof u.prefs === 'string' ? parsePrefs(u.prefs) : (u.prefs || {}) });
 export const router = express.Router();
+export { publicUser, startSession };
 
 router.get('/me', (req, res) => {
-  res.json({ user: req.user ? publicUser(req.user) : null, signup: process.env.ALLOW_SIGNUP !== 'false', mail: mailEnabled() });
+  let unread = 0;
+  if (req.user) unread = db.prepare('SELECT COUNT(*) n FROM news WHERE created_at > ?').get(req.user.news_seen_at || '').n;
+  res.json({ user: req.user ? publicUser(req.user) : null, signup: signupOpen(), mail: mailEnabled(), unreadNews: unread });
 });
 
 router.post('/signup', signupLimiter, async (req, res, next) => {
   try {
-    if (process.env.ALLOW_SIGNUP === 'false') throw httpError(403, 'Sign-ups are closed');
+    if (!signupOpen()) throw httpError(403, 'Sign-ups are closed');
     const b = parse(z.object({ email, password, tz: tzSchema.optional() }), req.body);
     if (db.prepare('SELECT 1 FROM users WHERE email=?').get(b.email)) throw httpError(409, 'That email is already registered');
     checkCount('SELECT COUNT(*) n FROM users', [], LIMITS.users, 'accounts on this server');
     const hash = await hashPassword(b.password);
     const info = db
-      .prepare('INSERT INTO users (email,pw_hash,tz,ics_token,created_at) VALUES (?,?,?,?,?)')
-      .run(b.email, hash, b.tz || 'UTC', crypto.randomBytes(24).toString('hex'), now());
+      .prepare('INSERT INTO users (email,pw_hash,tz,ics_token,created_at,last_login,news_seen_at) VALUES (?,?,?,?,?,?,?)')
+      .run(b.email, hash, b.tz || 'UTC', crypto.randomBytes(24).toString('hex'), now(), now(), now());
+    syncEnvAdmins();
     startSession(req, res, info.lastInsertRowid);
-    res.status(201).json({ user: { id: Number(info.lastInsertRowid), email: b.email, tz: b.tz || 'UTC' } });
+    res.status(201).json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid)) });
   } catch (e) { next(e); }
 });
 
@@ -123,8 +143,11 @@ router.post('/login', authLimiter, async (req, res, next) => {
     const u = db.prepare('SELECT * FROM users WHERE email=?').get(b.email);
     const ok = await verifyPassword(b.password, u ? u.pw_hash : dummyHash);
     if (!u || !ok) throw httpError(401, 'Wrong email or password');
+    if (u.disabled) throw httpError(403, 'This account has been disabled');
+    syncEnvAdmins();
+    db.prepare('UPDATE users SET last_login=? WHERE id=?').run(now(), u.id);
     startSession(req, res, u.id);
-    res.json({ user: publicUser(u) });
+    res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)) });
   } catch (e) { next(e); }
 });
 
@@ -147,7 +170,7 @@ router.post('/forgot', forgotLimiter, (req, res, next) => {
   try {
     const b = parse(z.object({ email }), req.body);
     res.json({ ok: true }); // same answer whether or not the account exists
-    const u = db.prepare('SELECT id, email FROM users WHERE email=?').get(b.email);
+    const u = db.prepare('SELECT id, email FROM users WHERE email=? AND disabled=0').get(b.email);
     if (!u || !emailAllowed(b.email)) return;
     const token = crypto.randomBytes(32).toString('base64url');
     db.prepare('DELETE FROM password_resets WHERE user_id=?').run(u.id); // older links stop working

@@ -256,7 +256,7 @@ export default function NotesPage({ noteId }) {
     setNotes((c) => c.map((x) => (x.id === id ? n : x)));
     return n;
   }, []);
-  const remove = async (id) => { await api.del(`/api/notes/${id}`); setNotes((c) => c.filter((x) => x.id !== id)); go('/notes'); };
+  const remove = async (id) => { await api.del(`/api/notes/${id}`); setNotes((c) => c.filter((x) => x.id !== id)); go('/notes'); toast('Moved to Recently deleted'); };
   const openTitle = useCallback(async (title) => {
     const hit = (notes || []).find((n) => n.title.trim().toLowerCase() === title.trim().toLowerCase());
     if (hit) go(`/notes/${hit.id}`); else await create(title.trim().slice(0, 200)).catch((e) => toast(e.message));
@@ -273,7 +273,7 @@ export default function NotesPage({ noteId }) {
     { label: n.pinned ? 'Unpin' : 'Pin to top', onClick: () => patch(n.id, { pinned: !n.pinned }).catch((e) => toast(e.message)) },
     ...(n.project_id ? [{ label: `Show all in ${pname(n.project_id) || 'project'}`, onClick: () => setPf(String(n.project_id)) }] : []),
     'sep',
-    { label: 'Delete note', danger: true, confirm: true, onClick: () => api.del(`/api/notes/${n.id}`).then(() => { setNotes((c) => c.filter((x) => x.id !== n.id)); if (n.id === noteId) go('/notes'); }).catch((e) => toast(e.message)) },
+    { label: 'Delete note', danger: true, confirm: true, onClick: () => api.del(`/api/notes/${n.id}`).then(() => { setNotes((c) => c.filter((x) => x.id !== n.id)); if (n.id === noteId) go('/notes'); toast('Moved to Recently deleted'); }).catch((e) => toast(e.message)) },
   ];
   const current = notes.find((n) => n.id === noteId);
 
@@ -291,11 +291,12 @@ export default function NotesPage({ noteId }) {
             {list.map((n) => (
               <button key={n.id} className={'note-item' + (n.id === noteId ? ' on' : '')} onClick={() => go(`/notes/${n.id}`)} onContextMenu={(e) => openMenu(e, () => noteMenu(n))}>
                 <b>{n.pinned ? '● ' : ''}{n.title}</b>
-                <span>{n.project_id && pname(n.project_id) && <i className="tag link" role="button" title={`Show all notes in ${pname(n.project_id)}`} onClick={(e) => { e.stopPropagation(); setPf(String(n.project_id)); }}>{pname(n.project_id)}</i>}{n.issue_id && <i className="tag">{n.project_id && pname(n.project_id) ? '' : `${n.issue_pname} `}#{n.issue_number}</i>}{fmtDate(n.updated_at)} · {snippet(n.content) || 'Empty'}</span>
+                <span>{n.project_id && pname(n.project_id) && <i className="tag link" role="button" title={`Show all notes in ${pname(n.project_id)}`} onClick={(e) => { e.stopPropagation(); setPf(String(n.project_id)); }}>{pname(n.project_id)}</i>}{n.issue_id && n.issue_number && <i className="tag">{n.project_id && pname(n.project_id) ? '' : `${n.issue_pname} `}#{n.issue_number}</i>}{fmtDate(n.updated_at)} · {snippet(n.content) || 'Empty'}</span>
               </button>
             ))}
             {list.length === 0 && <div className="muted small" style={{ padding: '12px 0' }}>{notes.length ? 'No matches' : 'No notes yet'}</div>}
           </div>
+          <a className="trash-link" href="#/trash">Recently deleted</a>
         </aside>
         {current
           ? <NoteEditor key={current.id} note={current} notes={notes} projects={projects} onPatch={patch} onDelete={() => remove(current.id)} onOpenTitle={openTitle} onFilter={(id) => setPf(String(id))} />

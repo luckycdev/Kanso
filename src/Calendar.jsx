@@ -353,8 +353,8 @@ function EventModal({ event, date, user, calendars, defaultCal, onClose, onChang
         <Field label="Linked task or idea">
           {f.link ? (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <button type="button" className="linkchip" onClick={() => f.link.project && go(`/p/${f.link.project}/${f.link.type === 'issue' ? 'board' : 'ideas'}?${f.link.type}=${f.link.id}`)}>
-                <span className="key">{f.link.label}</span>{f.link.title}
+              <button type="button" className="linkchip" onClick={() => f.link.label && f.link.project && go(`/p/${f.link.project}/${f.link.type === 'issue' ? 'board' : 'ideas'}?${f.link.type}=${f.link.id}`)}>
+                {f.link.label ? <><span className="key">{f.link.label}</span>{f.link.title}</> : <span className="muted">{f.link.title} (its project is in Recently deleted)</span>}
               </button>
               <button type="button" className="btn ghost sm" onClick={() => set('link', null)}>Remove</button>
             </div>

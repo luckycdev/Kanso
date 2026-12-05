@@ -160,6 +160,48 @@ if (!eventCols.has('hl')) db.exec('ALTER TABLE events ADD COLUMN hl TEXT');
 db.exec("UPDATE projects SET github_repo='https://github.com/'||github_repo WHERE github_repo IS NOT NULL AND github_repo<>'' AND github_repo NOT LIKE 'http%'");
 if (!eventCols.has('calendar_id')) db.exec('ALTER TABLE events ADD COLUMN calendar_id INTEGER REFERENCES calendars(id) ON DELETE CASCADE');
 
+// Admin, news and "Recently deleted" (notes and projects are kept for 90 days after deletion).
+{
+  const u = new Set(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+  if (!u.has('is_admin')) db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+  if (!u.has('disabled')) db.exec('ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0');
+  if (!u.has('last_login')) db.exec('ALTER TABLE users ADD COLUMN last_login TEXT');
+  if (!u.has('news_seen_at')) db.exec('ALTER TABLE users ADD COLUMN news_seen_at TEXT');
+  const n = new Set(db.prepare('PRAGMA table_info(notes)').all().map((c) => c.name));
+  if (!n.has('deleted_at')) db.exec('ALTER TABLE notes ADD COLUMN deleted_at TEXT');
+  const p = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
+  if (!p.has('deleted_at')) db.exec('ALTER TABLE projects ADD COLUMN deleted_at TEXT');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS news (
+      id INTEGER PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      pinned INTEGER NOT NULL DEFAULT 0,
+      author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS admin_log (
+      id INTEGER PRIMARY KEY,
+      admin_id INTEGER,
+      admin_email TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_id INTEGER,
+      target_email TEXT,
+      detail TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS admin_log_time ON admin_log(created_at);
+    CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS notes_deleted ON notes(user_id, deleted_at);
+    CREATE INDEX IF NOT EXISTS projects_deleted ON projects(user_id, deleted_at);
+  `);
+}
+export const getSetting = (k) => db.prepare('SELECT value FROM site_settings WHERE key=?').get(k)?.value;
+export const setSetting = (k, v) => db.prepare('INSERT INTO site_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
+// Sign-ups: an admin's choice on the site wins; otherwise ALLOW_SIGNUP in .env.
+export const signupOpen = () => { const v = getSetting('signup'); return v ? v === 'open' : process.env.ALLOW_SIGNUP !== 'false'; };
+
 export const now = () => new Date().toISOString();
 
 // Update whitelisted columns (keys come from zod-parsed data, never from raw input).

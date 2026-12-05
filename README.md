@@ -5,6 +5,7 @@ A self-hosted workspace: project board, ideas, notes and a calendar. Node, Expre
 - **Projects:** issue board per project, plus an ideas board.
 - **Notes:** markdown editor. Type `[[Note title]]` to link to another note.
 - **Calendar:** week and month views, repeating events, and a private link you can subscribe to from Google, Apple or Outlook calendar.
+- **Recently deleted:** deleted notes and projects are kept for 90 days (up to 25 MB per account) and can be restored with everything linked to them.
 
 ## Run it locally
 
@@ -27,7 +28,7 @@ npm start
 
 Kanso listens on `127.0.0.1:3000`. Put a reverse proxy with HTTPS in front of it and copy `.env.example` to `.env`. Set `TRUST_PROXY=1` so it sees real visitor IPs (needed for rate limiting).
 
-Sign-up is open by default. Set `ALLOW_SIGNUP=false` to close it, or `MAX_USERS` to cap the number of accounts (default 500).
+Sign-up is open by default. Set `ALLOW_SIGNUP=false` to close it, or `MAX_USERS` to cap the number of accounts (default 500). Admins can also open or close sign-ups from the Admin page.
 
 Caddy (gets HTTPS automatically):
 
@@ -95,6 +96,18 @@ sudo systemctl status kanso
 Logs: `journalctl -u kanso -f`
 
 To back up, copy the `data` folder.
+
+## Admin
+
+To make yourself the first admin, put your email in `.env` and restart:
+
+```
+ADMIN_EMAILS=you@example.com
+```
+
+Accounts listed there become admins when the server starts or when they sign in, and can't be demoted from the site. You can also manage admins from the command line: `npm run admin add you@example.com`, `npm run admin remove you@example.com`, or `npm run admin list`.
+
+Admins get an Admin link in the sidebar. From there they can manage accounts (make admin, disable, change email, set a password or send a reset link, sign out everywhere, reset settings, view a user's projects, notes and calendar), post news that everyone sees under News, open or close sign-ups, and see a log of every admin action.
 
 ## Email (optional)
 
