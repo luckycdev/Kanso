@@ -668,3 +668,9 @@ img.proj-badge { object-fit: cover; background: none; }
 .cfg-edit { flex: 1 1 360px; display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
 .cfg-edit .input { flex: 1; min-width: 0; }
 .cfg-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.confirm-btn .cb-labels { display: inline-grid; justify-items: center; }
+.confirm-btn .cb-labels > span { grid-area: 1 / 1; }
+.confirm-btn .cb-labels > .off { visibility: hidden; }
+/* footer hint text shrinks and wraps on its own, so the Delete button keeps its place on the right */
+.modal-foot .foot-hint { flex: 1 1 140px; min-width: 0; line-height: 1.35; }
+.modal-foot .confirm-btn { margin-left: auto; }

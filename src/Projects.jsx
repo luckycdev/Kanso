@@ -342,7 +342,7 @@ function ItemModal({ kind, project, item, defaultStatus, onClose, onSaved, onDel
           <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
           {project.github_repo
             ? <button type="button" className="btn" onClick={openGithub}>Create issue on {repoSite(project.github_repo)} ↗</button>
-            : <span className="muted small">Add a repository address in project settings to create issues there</span>}
+            : <span className="muted small foot-hint">Add a repository address in project settings to create issues there</span>}
           {!isIssue && item && (
             <button type="button" className="btn" onClick={async () => { try { await api.post(`/api/ideas/${item.id}/promote`); onPromoted(); } catch (e) { setError(e.message); } }}>Move to board</button>
           )}

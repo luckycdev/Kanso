@@ -83,8 +83,9 @@ export function ConfirmButton({ label, confirmLabel = 'Click again to confirm', 
   const [armed, setArmed] = useState(false);
   useEffect(() => { if (!armed) return; const t = setTimeout(() => setArmed(false), 3500); return () => clearTimeout(t); }, [armed]);
   return (
-    <button type="button" className={className} onClick={() => (armed ? onConfirm() : setArmed(true))}>
-      {armed ? confirmLabel : label}
+    <button type="button" className={className + ' confirm-btn'} onClick={() => (armed ? onConfirm() : setArmed(true))}>
+      {/* both labels take up space, so the button keeps its size and place when it switches */}
+      <span className="cb-labels"><span className={armed ? 'off' : ''}>{label}</span><span className={armed ? '' : 'off'}>{confirmLabel}</span></span>
     </button>
   );
 }
