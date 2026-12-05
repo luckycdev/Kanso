@@ -197,6 +197,27 @@ if (!eventCols.has('calendar_id')) db.exec('ALTER TABLE events ADD COLUMN calend
     CREATE INDEX IF NOT EXISTS projects_deleted ON projects(user_id, deleted_at);
   `);
 }
+// Manual order for notes and projects (drag to reorder). Starts from the order people saw before:
+// notes newest-edited first, projects by name.
+{
+  const n = new Set(db.prepare('PRAGMA table_info(notes)').all().map((c) => c.name));
+  if (!n.has('sort_order')) {
+    db.exec('ALTER TABLE notes ADD COLUMN sort_order REAL NOT NULL DEFAULT 0');
+    db.exec(`UPDATE notes SET sort_order = (SELECT COUNT(*) FROM notes x WHERE x.user_id=notes.user_id
+      AND (x.updated_at > notes.updated_at OR (x.updated_at = notes.updated_at AND x.id > notes.id)))`);
+  }
+  const p = new Set(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name));
+  if (!p.has('sort_order')) {
+    db.exec('ALTER TABLE projects ADD COLUMN sort_order REAL NOT NULL DEFAULT 0');
+    db.exec(`UPDATE projects SET sort_order = (SELECT COUNT(*) FROM projects x WHERE x.user_id=projects.user_id
+      AND (LOWER(x.name) < LOWER(projects.name) OR (LOWER(x.name) = LOWER(projects.name) AND x.id < projects.id)))`);
+  }
+}
+// Save a new order: ids in the order shown. Only rows owned by userId are touched.
+export function saveOrder(table, userId, ids) {
+  const q = db.prepare(`UPDATE ${table} SET sort_order=? WHERE id=? AND user_id=?`);
+  db.transaction(() => ids.forEach((id, i) => q.run(i, id, userId)))();
+}
 export const getSetting = (k) => db.prepare('SELECT value FROM site_settings WHERE key=?').get(k)?.value;
 export const setSetting = (k, v) => db.prepare('INSERT INTO site_settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 // Sign-ups: an admin's choice on the site wins; otherwise ALLOW_SIGNUP in .env.

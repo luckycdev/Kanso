@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
-import { Modal, Field, Select, ConfirmButton, ColorPick, TimeField, toast } from './ui.jsx';
+import { Modal, Field, Select, ConfirmButton, ColorPick, TimeField, toast, useReorder } from './ui.jsx';
 import { openMenu } from './ContextMenu.jsx';
 import { squareIcon } from './imageTools.js';
 import Kanban, { applyReorder } from './Kanban.jsx';
@@ -18,6 +18,10 @@ export function ProjectsPage() {
   const [creating, setCreating] = useState(false);
   const load = useCallback(() => api.get('/api/projects').then(setProjects), []);
   useEffect(() => { load(); }, [load]);
+  const reorderProps = useReorder((projects || []).map((p) => p.id), (ids) => {
+    setProjects((c) => ids.map((id) => c.find((p) => p.id === id)));
+    api.post('/api/projects/reorder', { ids }).catch((e) => toast(e.message));
+  }, 'x');
 
   return (
     <div className="page">
@@ -31,7 +35,7 @@ export function ProjectsPage() {
       )}
       <div className="proj-list">
         {(projects || []).map((p) => (
-          <a key={p.id} className="proj" href={`#/p/${p.id}/board`} style={{ '--pc': p.color }}
+          <a key={p.id} className="proj" href={`#/p/${p.id}/board`} style={{ '--pc': p.color }} {...reorderProps(p.id)}
             onContextMenu={(e) => openMenu(e, [
               { label: 'Open board', onClick: () => go(`/p/${p.id}/board`) }, { label: 'Open ideas', onClick: () => go(`/p/${p.id}/ideas`) }, { label: 'Project settings…', onClick: () => go(`/p/${p.id}/board?settings=1`) },
               ...(p.github_repo ? [{ label: `Open on ${repoSite(p.github_repo)}`, onClick: () => window.open(p.github_repo, '_blank', 'noopener,noreferrer') }] : []),

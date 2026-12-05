@@ -1,6 +1,6 @@
 import express from 'express';
 import { z } from 'zod';
-import { db, now, updateRow } from './db.js';
+import { db, now, updateRow, saveOrder } from './db.js';
 import { parse, httpError, idParam } from './validate.js';
 import { LIMITS, checkCount } from './limits.js';
 import { trashNote } from './trash.js';
@@ -36,7 +36,7 @@ router.get('/', (req, res) => {
     const rows = db.prepare('SELECT id,title,updated_at FROM notes WHERE user_id=? AND issue_id=? AND deleted_at IS NULL ORDER BY updated_at DESC').all(req.user.id, Number(req.query.issue_id) || 0);
     return res.json(rows);
   }
-  res.json(db.prepare(`${SEL} WHERE n.user_id=? AND n.deleted_at IS NULL ORDER BY n.pinned DESC, n.updated_at DESC`).all(req.user.id));
+  res.json(db.prepare(`${SEL} WHERE n.user_id=? AND n.deleted_at IS NULL ORDER BY n.pinned DESC, n.sort_order, n.id DESC`).all(req.user.id));
 });
 router.post('/', (req, res, next) => {
   try {
@@ -46,9 +46,18 @@ router.post('/', (req, res, next) => {
     checkCount('SELECT COUNT(*) n FROM notes WHERE user_id=? AND deleted_at IS NULL', [req.user.id], LIMITS.notes, 'notes');
     checkBytes(req.user.id, 0, (b.content || '').length);
     const t = now();
-    const info = db.prepare('INSERT INTO notes (user_id,project_id,issue_id,title,content,pinned,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)')
-      .run(req.user.id, b.project_id ?? null, b.issue_id ?? null, b.title || 'Untitled', b.content || '', b.pinned ? 1 : 0, t, t);
+    // new notes go to the top
+    const info = db.prepare(`INSERT INTO notes (user_id,project_id,issue_id,title,content,pinned,created_at,updated_at,sort_order)
+      VALUES (?,?,?,?,?,?,?,?,(SELECT COALESCE(MIN(sort_order),0)-1 FROM notes WHERE user_id=?))`)
+      .run(req.user.id, b.project_id ?? null, b.issue_id ?? null, b.title || 'Untitled', b.content || '', b.pinned ? 1 : 0, t, t, req.user.id);
     res.status(201).json(db.prepare(`${SEL} WHERE n.id=?`).get(info.lastInsertRowid));
+  } catch (e) { next(e); }
+});
+router.post('/reorder', (req, res, next) => {
+  try {
+    const b = parse(z.object({ ids: z.array(z.number().int().positive()).max(5000) }).strict(), req.body);
+    saveOrder('notes', req.user.id, b.ids);
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 router.patch('/:id', (req, res, next) => {

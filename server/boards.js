@@ -1,7 +1,7 @@
 import { ownsImage } from './images.js';
 import express from 'express';
 import { z } from 'zod';
-import { db, now, updateRow } from './db.js';
+import { db, now, updateRow, saveOrder } from './db.js';
 import { LIMITS, checkCount } from './limits.js';
 import { trashProject } from './trash.js';
 import {
@@ -41,7 +41,7 @@ router.get('/projects', (req, res) => {
       `SELECT p.*,
         (SELECT COUNT(*) FROM issues i WHERE i.project_id=p.id AND i.status<>'done') AS open_issues,
         (SELECT COUNT(*) FROM ideas d WHERE d.project_id=p.id AND d.status<>'done') AS open_ideas
-       FROM projects p WHERE p.user_id=? AND p.deleted_at IS NULL ORDER BY p.name COLLATE NOCASE`
+       FROM projects p WHERE p.user_id=? AND p.deleted_at IS NULL ORDER BY p.sort_order, p.id`
     ).all(req.user.id)
   );
 });
@@ -62,9 +62,18 @@ router.post('/projects', (req, res, next) => {
     b.key = makeKey(req.user.id, b.name);
     const t = now();
     const info = db
-      .prepare('INSERT INTO projects (user_id,name,key,color,description,github_repo,icon,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(req.user.id, b.name, b.key, b.color || '#7b8cde', b.description || '', b.github_repo ?? null, b.icon ?? null, t, t);
+      .prepare(`INSERT INTO projects (user_id,name,key,color,description,github_repo,icon,created_at,updated_at,sort_order)
+                VALUES (?,?,?,?,?,?,?,?,?,(SELECT COALESCE(MAX(sort_order),0)+1 FROM projects WHERE user_id=?))`)
+      .run(req.user.id, b.name, b.key, b.color || '#7b8cde', b.description || '', b.github_repo ?? null, b.icon ?? null, t, t, req.user.id);
     res.status(201).json(db.prepare('SELECT * FROM projects WHERE id=?').get(info.lastInsertRowid));
+  } catch (e) { next(e); }
+});
+
+router.post('/projects/reorder', (req, res, next) => {
+  try {
+    const b = parse(z.object({ ids: z.array(z.number().int().positive()).max(5000) }).strict(), req.body);
+    saveOrder('projects', req.user.id, b.ids);
+    res.json({ ok: true });
   } catch (e) { next(e); }
 });
 

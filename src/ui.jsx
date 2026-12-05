@@ -195,3 +195,38 @@ export function LinkText({ text }) {
   const parts = String(text || '').split(URL_RE);
   return parts.map((p, i) => (i % 2 ? <a key={i} href={p} target="_blank" rel="noopener noreferrer">{p}</a> : p));
 }
+
+/* Drag to reorder a list. ids: the full order; onReorder(newIds) is called after a drop.
+   axis 'y' for lists, 'x' for grids (before/after is decided by the pointer's side of the target). */
+export function useReorder(ids, onReorder, axis = 'y') {
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null); // { id, after }
+  const reset = () => { setDrag(null); setOver(null); };
+  const itemProps = (id) => ({
+    draggable: true,
+    onDragStart: (e) => { setDrag(id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(id)); },
+    onDragEnd: reset,
+    onDragOver: (e) => {
+      if (drag == null) return;
+      e.preventDefault();
+      const r = e.currentTarget.getBoundingClientRect();
+      const after = axis === 'x' ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+      if (!over || over.id !== id || over.after !== after) setOver({ id, after });
+    },
+    onDrop: (e) => {
+      if (drag == null) return;
+      e.preventDefault();
+      const next = ids.filter((x) => x !== drag);
+      let i = next.indexOf(id);
+      if (i >= 0 && drag !== id) {
+        if (over?.after) i++;
+        next.splice(i, 0, drag);
+        if (next.join() !== ids.join()) onReorder(next);
+      }
+      reset();
+    },
+    'data-drop': drag != null && drag !== id && over?.id === id ? (over.after ? 'after' : 'before') : undefined,
+    'data-dragging': drag === id ? '' : undefined,
+  });
+  return itemProps;
+}

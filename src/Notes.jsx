@@ -15,7 +15,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Markdown } from 'tiptap-markdown';
 import { api } from './api.js';
-import { ConfirmButton, Select, toast } from './ui.jsx';
+import { ConfirmButton, Select, toast, useReorder } from './ui.jsx';
 import { go, setPageName } from './util.js';
 import { exportNote } from './exportNote.js';
 
@@ -284,12 +284,19 @@ export default function NotesPage({ noteId }) {
     if (hit) go(`/notes/${hit.id}`); else await create(title.trim().slice(0, 200)).catch((e) => toast(e.message));
   }, [notes, create]);
 
+  // shown order: pinned first, then the order you dragged them into
+  const ordered = useMemo(() => [...(notes || [])].sort((a, b) => (b.pinned - a.pinned) || (a.sort_order - b.sort_order) || (b.id - a.id)), [notes]);
+  const reorderProps = useReorder(ordered.map((n) => n.id), (ids) => {
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    setNotes((c) => c.map((n) => ({ ...n, sort_order: pos.get(n.id) ?? n.sort_order })));
+    api.post('/api/notes/reorder', { ids }).catch((e) => toast(e.message));
+  });
   const curTitle = (notes || []).find((n) => n.id === noteId)?.title || '';
   useEffect(() => { setPageName(curTitle); }, [curTitle]);
   if (!notes) return null;
   const s = q.trim().toLowerCase();
   const pname = (id) => projects.find((p) => p.id === id)?.name;
-  const list = notes.filter((n) => (!s || n.title.toLowerCase().includes(s) || n.content.toLowerCase().includes(s)) && (!pf || (pf === 'none' ? !n.project_id : n.project_id === Number(pf))));
+  const list = ordered.filter((n) => (!s || n.title.toLowerCase().includes(s) || n.content.toLowerCase().includes(s)) && (!pf || (pf === 'none' ? !n.project_id : n.project_id === Number(pf))));
   const noteMenu = (n) => [
     { label: 'Edit note', onClick: () => go(`/notes/${n.id}`) },
     { label: n.pinned ? 'Unpin' : 'Pin to top', onClick: () => patch(n.id, { pinned: !n.pinned }).catch((e) => toast(e.message)) },
@@ -311,7 +318,7 @@ export default function NotesPage({ noteId }) {
           <Select value={pf} onChange={setPf} aria-label="Filter by project" style={{ marginTop: 8 }} options={[{ id: '', label: 'All notes' }, { id: 'none', label: 'No project' }, ...projects.map((p) => ({ id: p.id, label: p.name }))]} />
           <div className="note-scroll">
             {list.map((n) => (
-              <button key={n.id} className={'note-item' + (n.id === noteId ? ' on' : '')} onClick={() => go(`/notes/${n.id}`)} onContextMenu={(e) => openMenu(e, () => noteMenu(n))}>
+              <button key={n.id} className={'note-item' + (n.id === noteId ? ' on' : '')} onClick={() => go(`/notes/${n.id}`)} onContextMenu={(e) => openMenu(e, () => noteMenu(n))} {...reorderProps(n.id)}>
                 <b>{n.pinned ? '● ' : ''}{n.title}</b>
                 <span>{n.project_id && pname(n.project_id) && <i className="tag link" role="button" title={`Show all notes in ${pname(n.project_id)}`} onClick={(e) => { e.stopPropagation(); setPf(String(n.project_id)); }}>{pname(n.project_id)}</i>}{n.issue_id && n.issue_number && <i className="tag">{n.project_id && pname(n.project_id) ? '' : `${n.issue_pname} `}#{n.issue_number}</i>}{fmtDate(n.updated_at)} · {snippet(n.content) || 'Empty'}</span>
               </button>

@@ -252,7 +252,7 @@ function Line({ e, idx, mark, date, isDone, calColor, onToggle, onOpen, onRename
       onDoubleClick={(ev) => { if (!ev.target.closest('input,button')) onOpen(); }}
       onClick={(ev) => { if (ev.target === ev.currentTarget || ev.target.classList.contains('tw-hl') || ev.target.classList.contains('tw-fill')) inp.current?.focus(); }}
       draggable
-      onDragStart={(ev) => { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', JSON.stringify({ id: e.id, rec: recurring, from: e.someday ? `someday:${e.someday_area || 0}` : date })); }}>
+      onDragStart={(ev) => { const el = ev.currentTarget; el.classList.add('drag-snap'); setTimeout(() => el.classList.remove('drag-snap'), 0); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', JSON.stringify({ id: e.id, rec: recurring, from: e.someday ? `someday:${e.someday_area || 0}` : date })); }}>
       <button type="button" className="tw-check" onClick={onToggle} aria-label={isDone ? 'Mark as not done' : 'Mark as done'} />
       {calColor && <span className="tw-cal" style={{ background: calColor }} />}
       {e.start_time && <span className="tw-time" title="Edit details" onClick={onOpen}>{fmtTime(e.start_time)}{e.end_time ? `–${fmtTime(e.end_time)}` : ''}</span>}

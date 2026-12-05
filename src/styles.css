@@ -674,3 +674,12 @@ img.proj-badge { object-fit: cover; background: none; }
 /* footer hint text shrinks and wraps on its own, so the Delete button keeps its place on the right */
 .modal-foot .foot-hint { flex: 1 1 140px; min-width: 0; line-height: 1.35; }
 .modal-foot .confirm-btn { margin-left: auto; }
+/* dragging a calendar line: the picture the browser takes leaves out the ⋯ button and its backing */
+.tw-line.drag-snap .tw-more { display: none; }
+.tw-line.drag-snap .tw-star:not(.on) { visibility: hidden; }
+/* drag to reorder notes and projects */
+.note-item[data-dragging], .proj[data-dragging] { opacity: .45; }
+.note-item[data-drop=before] { box-shadow: 0 -2px 0 var(--accent); }
+.note-item[data-drop=after] { box-shadow: 0 2px 0 var(--accent); }
+.proj[data-drop=before] { box-shadow: -4px 0 0 var(--accent); }
+.proj[data-drop=after] { box-shadow: 4px 0 0 var(--accent); }
