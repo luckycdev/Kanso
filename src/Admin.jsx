@@ -13,14 +13,14 @@ import { IssueCard, IdeaCard } from './Projects.jsx';
    everything shown here goes through React (escaped text) or the note renderer (no raw HTML). */
 export default function AdminPage({ me, parts, query }) {
   const sub = parts[1];
-  const tab = ['users', 'browse', 'news', 'log'].includes(sub) ? sub : 'overview';
+  const tab = ['users', 'browse', 'news', 'log', 'settings'].includes(sub) ? sub : 'overview';
   useEffect(() => { setPageName('Admin'); }, []);
   return (
     <div className="page admin">
       <div className="page-head">
         <h1>Admin</h1>
         <div className="seg">
-          {[['overview', 'Overview'], ['users', 'Accounts'], ['browse', 'Browse'], ['news', 'News'], ['log', 'Activity']].map(([k, l]) => (
+          {[['overview', 'Overview'], ['users', 'Accounts'], ['browse', 'Browse'], ['news', 'News'], ['log', 'Activity'], ['settings', 'Settings']].map(([k, l]) => (
             <button key={k} className={tab === k ? 'on' : ''} onClick={() => go(k === 'overview' ? '/admin' : `/admin/${k}`)}>{l}</button>
           ))}
         </div>
@@ -30,6 +30,7 @@ export default function AdminPage({ me, parts, query }) {
       {tab === 'browse' && <Browse kind={parts[2] || 'notes'} table={parts[3]} />}
       {tab === 'news' && <NewsAdmin />}
       {tab === 'log' && <Log />}
+      {tab === 'settings' && <ServerSettings />}
     </div>
   );
 }
@@ -84,15 +85,9 @@ function Overview() {
         </div>
       </div>
       <div className="section card">
-        <h2>Site</h2>
-        <div className="kv"><span>Sign-ups</span>
-          <div className="seg">
-            {[['default', `Use .env (${o.signupEnv ? 'open' : 'closed'})`], ['open', 'Open'], ['closed', 'Closed']].map(([k, l]) => (
-              <button key={k} className={o.signupSetting === k ? 'on' : ''} onClick={() => setSignup(k)}>{l}</button>
-            ))}
-          </div>
-        </div>
-        <div className="kv"><span>Email</span><span>{o.mail ? 'Set up' : 'Not set up (reset links are shown to you and printed in the server log)'}</span></div>
+        <div className="card-head"><h2>Server</h2><span className="spacer" /><button className="btn sm" onClick={() => go('/admin/settings')}>Settings</button></div>
+        <div className="kv link" onClick={() => go('/admin/settings')}><span>Sign-ups</span><span>{o.signupOpen ? 'Open' : 'Closed'}</span></div>
+        <div className="kv link" onClick={() => go('/admin/settings')}><span>Email</span><span>{o.mail ? 'Set up' : 'Not set up'}</span></div>
       </div>
     </>
   );
@@ -630,6 +625,87 @@ function NewsEditor({ item, onClose, onSaved }) {
       <div className="error">{err}</div>
       <div className="modal-foot"><span className="spacer" /><button type="button" className="btn ghost" onClick={onClose}>Cancel</button><button className="btn primary">{item.id ? 'Save' : 'Post'}</button></div>
     </form>
+  );
+}
+
+/* ---------- server settings and updates ---------- */
+const UPDATE_CMD = 'cd ~/Kanso && git pull && npm install && npm run build && sudo systemctl restart kanso';
+function ServerSettings() {
+  const [cfg, setCfg] = useState(null);
+  const [o, loadO] = useLoad('/api/admin/overview');
+  const [u, setU] = useState(null);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => { api.get('/api/admin/config').then(setCfg).catch((e) => toast(e.message)); api.get('/api/admin/update').then(setU).catch(() => {}); }, []);
+  const save = async (key, value) => {
+    try { setCfg(await api.patch('/api/admin/config', { key, value })); toast(value === null ? 'Using the .env value' : 'Saved'); if (key === 'UPDATE_CHECK') { setU(await api.get('/api/admin/update')); window.dispatchEvent(new Event('kanso-update-checked')); } loadO(); return true; }
+    catch (e) { toast(e.message); return false; }
+  };
+  const checkNow = async () => {
+    setChecking(true);
+    try { const r = await api.post('/api/admin/update/check'); setU(r); window.dispatchEvent(new Event('kanso-update-checked')); toast(r.error ? "Couldn't check" : r.update ? `Kanso ${r.latest} is available` : "You're up to date"); } catch (e) { toast(e.message); }
+    setChecking(false);
+  };
+  const setSignup = (v) => run(() => api.patch('/api/admin/settings', { signup: v }), 'Saved', loadO);
+  const upd = cfg && cfg.find((c) => c.key === 'UPDATE_CHECK');
+  return (
+    <>
+      <div className="section card">
+        <div className="card-head"><h2>Updates</h2><span className="spacer" />
+          {upd && <div className="seg">{[['true', 'On'], ['false', 'Off']].map(([k, l]) => <button key={k} className={(u?.enabled ? 'true' : 'false') === k ? 'on' : ''} onClick={() => save('UPDATE_CHECK', k)}>{l}</button>)}</div>}
+        </div>
+        {u && <>
+          <div className="kv"><span>This server</span><span>Kanso {u.current}</span></div>
+          <div className="kv"><span>Latest</span><span>{u.latest ? `Kanso ${u.latest}` : '—'}{u.latest && (u.update ? <span className="tag-pill new" style={{ marginLeft: 8 }}>Update available</span> : <span className="muted small" style={{ marginLeft: 8 }}>up to date</span>)}</span></div>
+          <div className="kv"><span>Last checked</span><span>{u.checked_at ? fmtWhen(u.checked_at) : 'not yet'}{u.enabled ? ' · every 6 hours' : ' · automatic checks are off'}</span></div>
+          {u.error && <div className="kv"><span>Problem</span><span className="error" style={{ margin: 0, minHeight: 0 }}>{u.error}</span></div>}
+          <div className="kv"><span>Checks</span><span className="small mono-wrap"><code>{u.source}</code></span></div>
+          <div className="btn-row" style={{ marginTop: 12 }}><button className="btn" disabled={checking} onClick={checkNow}>{checking ? 'Checking…' : 'Check now'}</button><a className="btn ghost" href={u.repo} target="_blank" rel="noopener noreferrer">Repository ↗</a></div>
+          <p className="muted small" style={{ marginTop: 14 }}>To update, run this on the server (change the folder if yours is elsewhere):</p>
+          <pre className="viewer-body" style={{ marginTop: 6 }}>{UPDATE_CMD}</pre>
+        </>}
+      </div>
+
+      <div className="section card">
+        <h2>Sign-ups</h2>
+        {o && <div className="kv"><span>New accounts</span>
+          <div className="seg">
+            {[['default', `Use .env (${o.signupEnv ? 'open' : 'closed'})`], ['open', 'Open'], ['closed', 'Closed']].map(([k, l]) => (
+              <button key={k} className={o.signupSetting === k ? 'on' : ''} onClick={() => setSignup(k)}>{l}</button>
+            ))}
+          </div>
+        </div>}
+      </div>
+
+      <div className="section card">
+        <h2>Server settings</h2>
+        <p className="muted small">A value changed here overrides the same line in .env and takes effect right away. "Use .env" goes back to the file. Things like the port, the data folder and TRUST_PROXY can only be set in .env.</p>
+        {cfg && cfg.filter((c) => c.key !== 'UPDATE_CHECK').map((c) => <ConfigRow key={c.key} c={c} onSave={save} />)}
+      </div>
+    </>
+  );
+}
+function ConfigRow({ c, onSave }) {
+  const [v, setV] = useState(c.secret ? '' : c.value);
+  useEffect(() => { setV(c.secret ? '' : c.value); }, [c.value, c.secret, c.override]);
+  const bool = c.key === 'SMTP_SECURE';
+  const dirty = c.secret ? v !== '' : v !== c.value;
+  return (
+    <div className="cfg-row">
+      <div className="cfg-label">
+        <div className="cfg-title"><b>{c.label}</b><code className="cfg-key">{c.key}</code>{c.override ? <span className="tag-pill new">changed here</span> : <span className="tag-pill">{c.envSet ? 'from .env' : 'not set'}</span>}</div>
+        {c.help && <div className="muted small">{c.help}</div>}
+        {c.override && !c.secret && <div className="muted small">.env says: {c.env || '(nothing)'}</div>}
+      </div>
+      <form className="cfg-edit" onSubmit={async (e) => { e.preventDefault(); if (await onSave(c.key, v) && c.secret) setV(''); }}>
+        {bool
+          ? <div className="seg">{[['true', 'On'], ['false', 'Off']].map(([k, l]) => <button type="button" key={k} className={(c.value || 'false') === k ? 'on' : ''} onClick={() => onSave(c.key, k)}>{l}</button>)}</div>
+          : <>
+            <input className="input" type={c.secret ? 'password' : 'text'} autoComplete="off" value={v} placeholder={c.secret ? (c.set ? 'Set (type to replace)' : 'Not set') : ''} onChange={(e) => setV(e.target.value)} />
+            <button className="btn" disabled={!dirty}>Save</button>
+          </>}
+        {c.override && <button type="button" className="btn ghost" onClick={() => onSave(c.key, null)}>Use .env</button>}
+      </form>
+    </div>
   );
 }
 

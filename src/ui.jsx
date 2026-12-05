@@ -90,19 +90,49 @@ export function ConfirmButton({ label, confirmLabel = 'Click again to confirm', 
 }
 
 export const toast = (msg) => window.dispatchEvent(new CustomEvent('kanso-toast', { detail: msg }));
+/* Notices: the same pill as a toast, but they stay until closed with ×, e.g. "can't reach the server"
+   or "a Kanso update is available". notice({ id, text, action? }) shows or replaces one; clearNotice(id) removes it. */
+export const notice = (n) => window.dispatchEvent(new CustomEvent('kanso-notice', { detail: n }));
+export const clearNotice = (id) => window.dispatchEvent(new CustomEvent('kanso-notice-clear', { detail: id }));
+
 export function Toaster() {
   const [msg, setMsg] = useState(null);
   const [out, setOut] = useState(false);
+  const [notices, setNotices] = useState([]); // [{ id, text, action, onClose, out }]
   useEffect(() => {
     let t1, t2;
     const on = (e) => {
       setMsg(e.detail); setOut(false); clearTimeout(t1); clearTimeout(t2);
       t1 = setTimeout(() => { setOut(true); t2 = setTimeout(() => setMsg(null), 260); }, 2600);
     };
+    const add = (e) => setNotices((l) => [...l.filter((n) => n.id !== e.detail.id), { ...e.detail, out: false }]);
+    const clear = (e) => drop(e.detail, false);
     window.addEventListener('kanso-toast', on);
-    return () => { window.removeEventListener('kanso-toast', on); clearTimeout(t1); clearTimeout(t2); };
+    window.addEventListener('kanso-notice', add);
+    window.addEventListener('kanso-notice-clear', clear);
+    return () => { window.removeEventListener('kanso-toast', on); window.removeEventListener('kanso-notice', add); window.removeEventListener('kanso-notice-clear', clear); clearTimeout(t1); clearTimeout(t2); };
   }, []);
-  return msg ? <div className={'toast' + (out ? ' out' : '')} role="status">{msg}</div> : null;
+  function drop(id, byUser) {
+    setNotices((l) => {
+      const n = l.find((x) => x.id === id);
+      if (n && byUser && n.onClose) n.onClose();
+      return l.map((x) => (x.id === id ? { ...x, out: true } : x));
+    });
+    setTimeout(() => setNotices((l) => l.filter((x) => x.id !== id || !x.out)), 260);
+  }
+  if (!msg && !notices.length) return null;
+  return (
+    <div className="toasts">
+      {notices.map((n) => (
+        <div key={n.id} className={'toast notice' + (n.out ? ' out' : '')} role="alert">
+          <span>{n.text}</span>
+          {n.action && <button type="button" className="notice-act" onClick={() => { n.action.onClick(); }}>{n.action.label}</button>}
+          <button type="button" className="notice-x" aria-label="Close" title="Close" onClick={() => drop(n.id, true)}>×</button>
+        </div>
+      ))}
+      {msg && <div className={'toast' + (out ? ' out' : '')} role="status">{msg}</div>}
+    </div>
+  );
 }
 
 export async function copyText(text) {

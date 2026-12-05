@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer';
 export const mailEnabled = () => Boolean(process.env.SMTP_HOST && process.env.MAIL_FROM);
 
 let transport;
+export const resetTransport = () => { transport = undefined; }; // settings changed on the Admin page
 function getTransport() {
   if (transport) return transport;
   const port = Number(process.env.SMTP_PORT) || 587;

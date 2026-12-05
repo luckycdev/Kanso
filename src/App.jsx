@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { adoptPrefs, applyTheme, getTheme, parseHash, savePref } from './util.js';
-import { Toaster } from './ui.jsx';
+import { Toaster, notice, clearNotice } from './ui.jsx';
 import { ContextMenuHost } from './ContextMenu.jsx';
 
 import Auth from './Auth.jsx';
@@ -40,6 +40,26 @@ export default function App() {
   const routeKey = route.parts[0] === 'p' ? route.parts.slice(0, 2).join('/') : (route.parts[0] || '');
   useEffect(() => { setPageName(''); }, [routeKey]);
   const authed = !!(session && session.user);
+  const isAdmin = !!(session && session.user && session.user.is_admin);
+  // Admins: show a notice when a Kanso update is out, or when checking for one failed.
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+    const read = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+    const check = () => api.get('/api/admin/update').then((u) => {
+      if (!u.enabled) { clearNotice('update'); clearNotice('update-error'); return; }
+      if (u.update && read('kanso-update-dismissed') !== u.latest) {
+        notice({ id: 'update', text: `Kanso ${u.latest} is available. You're on ${u.current}.`, action: { label: 'How to update', onClick: () => { location.hash = '/admin/settings'; } }, onClose: () => store('kanso-update-dismissed', u.latest) });
+      } else clearNotice('update');
+      if (u.error && read('kanso-update-error-dismissed') !== u.error) {
+        notice({ id: 'update-error', text: `Couldn't check for Kanso updates: ${u.error}`, action: { label: 'Details', onClick: () => { location.hash = '/admin/settings'; } }, onClose: () => store('kanso-update-error-dismissed', u.error) });
+      } else if (!u.error) clearNotice('update-error');
+    }).catch(() => {});
+    check();
+    const t = setInterval(check, 30 * 60 * 1000);
+    window.addEventListener('kanso-update-checked', check);
+    return () => { clearInterval(t); window.removeEventListener('kanso-update-checked', check); };
+  }, [isAdmin]);
   userRef.current = authed;
   useEffect(() => {
     const a = route.parts[0];

@@ -109,6 +109,16 @@ Accounts listed there become admins when the server starts or when they sign in,
 
 Admins get an Admin link in the sidebar. From there they can manage accounts (make admin, disable, change email, set a password or send a reset link, sign out everywhere, reset settings, view a user's projects, notes and calendar), post news that everyone sees under News, open or close sign-ups, and see a log of every admin action.
 
+## Updates
+
+Kanso checks GitHub for a newer version every 6 hours and shows admins a notice when one is out (or when the check fails). Turn it off with `UPDATE_CHECK=false` in `.env` or under Admin → Settings. To update:
+
+```
+cd ~/Kanso && git pull && npm install && npm run build && sudo systemctl restart kanso
+```
+
+Admin → Settings can also change the site address, account limit and email settings without editing `.env`. A value set there overrides `.env` until you switch it back.
+
 ## Email (optional)
 
 Only used for password reset links and the code when you change your email. Without it, those links and codes are printed in the server log.

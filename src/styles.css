@@ -220,10 +220,16 @@ input[type=date], input[type=time] { color-scheme: light dark; }
 .copybox { display: flex; gap: 8px; align-items: center; border: 1px solid var(--line2); border-radius: 10px; padding: 8px 8px 8px 14px; margin: 12px 0 18px; }
 .copybox code { font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; color: var(--soft); }
 .steps { color: var(--soft); padding-left: 20px; margin: 0 0 14px; } .steps li { margin: 4px 0; }
-.toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 8px 18px; border-radius: 999px; font-size: 14px; z-index: 99; animation: toast-in .22s ease-out; }
+.toasts { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 99; display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); pointer-events: none; }
+.toast { background: var(--fg); color: var(--bg); padding: 8px 18px; border-radius: 999px; font-size: 14px; animation: toast-in .22s ease-out; pointer-events: auto; max-width: 100%; }
+.toast.notice { display: flex; align-items: center; gap: 12px; padding: 7px 8px 7px 18px; }
+.notice-act { border: 0; background: color-mix(in srgb, var(--bg) 18%, transparent); color: var(--bg); border-radius: 999px; padding: 3px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.notice-act:hover { background: color-mix(in srgb, var(--bg) 30%, transparent); }
+.notice-x { border: 0; background: none; color: var(--bg); opacity: .7; cursor: pointer; font-size: 18px; line-height: 1; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+.notice-x:hover { opacity: 1; background: color-mix(in srgb, var(--bg) 18%, transparent); }
 .toast.out { animation: toast-out .26s ease-in forwards; }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } }
-@keyframes toast-out { to { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(10px); } }
 .section { margin-bottom: 20px; }
 .section.card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 28px 32px; }
 .section h2 { margin-bottom: 20px; }
@@ -653,3 +659,12 @@ img.proj-badge { object-fit: cover; background: none; }
 .tw-line .tw-star.on, .tw-line .tw-star.on:hover { color: #d9a021; }
 /* wordmark: a round accent dot centred on the lowercase letters, like the preview image */
 .brand span.brand-dot { display: inline-block; width: .2em; height: .2em; border-radius: 50%; background: var(--accent); margin: 0 .14em; vertical-align: .14em; }
+.cfg-row { display: flex; gap: 20px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.cfg-row:last-child { border-bottom: 0; }
+.cfg-label { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.cfg-label b { font-weight: 500; }
+.cfg-label .tag-pill { align-self: flex-start; }
+.cfg-key { font: 11.5px var(--mono); color: var(--muted); }
+.cfg-edit { flex: 1 1 360px; display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+.cfg-edit .input { flex: 1; min-width: 0; }
+.cfg-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

@@ -6,9 +6,11 @@ async function request(method, url, body) {
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   }); } catch {
-    if (Date.now() - (request.lastOff || 0) > 4000) { request.lastOff = Date.now(); window.dispatchEvent(new CustomEvent('kanso-toast', { detail: 'Failed to fetch: can\'t reach the server. It may be down.' })); }
+    request.offline = true; // stays up until closed or until the server answers again
+    window.dispatchEvent(new CustomEvent('kanso-notice', { detail: { id: 'offline', text: 'Failed to fetch: can\'t reach the server. It may be down.' } }));
     const err = new Error('Failed to fetch: can\'t reach the server. It may be down.'); err.status = 0; throw err;
   }
+  if (request.offline) { request.offline = false; window.dispatchEvent(new CustomEvent('kanso-notice-clear', { detail: 'offline' })); }
   let data = null;
   try { data = await res.json(); } catch { /* empty */ }
   if (!res.ok) {

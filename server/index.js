@@ -10,6 +10,10 @@ import { attachUser, requireAuth, requireAdmin, router as authRouter, purgeSessi
 import { router as adminRouter } from './admin.js';
 import { router as newsRouter } from './news.js';
 import { router as trashRouter, purgeTrash } from './trash.js';
+import { applyOverrides } from './config.js';
+import { startUpdateChecks } from './updates.js';
+
+applyOverrides(); // settings changed on the Admin page win over .env
 import { router as boards } from './boards.js';
 import { router as notes } from './notes.js';
 import { router as events, icsRouter } from './events.js';
@@ -97,6 +101,7 @@ app.use((err, _req, res, _next) => {
 });
 
 syncEnvAdmins();
+startUpdateChecks();
 purgeSessions(); purgeTrash(); purgeImages();
 setInterval(() => { purgeSessions(); purgeTrash(); purgeImages(); }, 15 * 60 * 1000).unref();
 

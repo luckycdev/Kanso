@@ -10,6 +10,8 @@ import { LIMITS, checkCount } from './limits.js';
 import { hashPassword, envAdmins } from './auth.js';
 import { mailEnabled, sendMail, appUrl } from './mail.js';
 import { removeUserImages, deleteImage } from './images.js';
+import { listConfig, setConfig } from './config.js';
+import { state as updateState, checkForUpdate, updatesEnabled, sourceUrl, repoUrl } from './updates.js';
 import { trashList, trashNote, trashProject, hardDeleteNote, hardDeleteProject, emptyTrash } from './trash.js';
 
 /* Admin area. Every route here sits behind requireAdmin (see index.js), which checks is_admin in the
@@ -78,6 +80,22 @@ router.patch('/settings', (req, res, next) => {
     res.json({ signupOpen: signupOpen(), signupSetting: getSetting('signup') || 'default' });
   } catch (e) { next(e); }
 });
+
+/* ---------- server settings (override .env) ---------- */
+router.get('/config', (_req, res) => res.json(listConfig()));
+router.patch('/config', (req, res, next) => {
+  try {
+    const b = parse(z.object({ key: z.string().max(40), value: z.union([z.string().max(1000), z.number(), z.null()]) }).strict(), req.body);
+    setConfig(b.key, b.value === null ? null : String(b.value));
+    log(req, 'setting', null, `${b.key}: ${b.value === null ? 'use .env' : b.key === 'SMTP_PASS' ? '(changed)' : String(b.value).slice(0, 120)}`);
+    res.json(listConfig());
+  } catch (e) { next(e); }
+});
+
+/* ---------- updates ---------- */
+const updateInfo = () => ({ ...updateState, enabled: updatesEnabled(), source: sourceUrl(), repo: repoUrl() });
+router.get('/update', (_req, res) => res.json(updateInfo()));
+router.post('/update/check', async (_req, res) => { await checkForUpdate(); res.json(updateInfo()); });
 
 /* ---------- accounts ---------- */
 const USER_LIST = `SELECT u.id, u.email, u.created_at, u.last_login, u.is_admin, u.disabled, u.tz,
